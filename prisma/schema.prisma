@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  name            String?
+  passwordHash    String?
+  emailVerified   DateTime?
+  image           String?
+  /// Base32 TOTP secret, encrypted with the app secret. Null when 2FA is off.
+  /// A secret on its own is only a *pending* setup; sign-in does not demand a
+  /// code until the user has proven they can generate one (see confirm).
+  twoFactorSecret String?
+  /// When true, the user confirmed the secret with a valid code, and sign-in
+  /// requires a TOTP/recovery code.
+  twoFactorConfirmed Boolean @default(false)
+  /// SHA-256 hashes of the single-use recovery codes, newline separated.
+  twoFactorRecoveryCodes String?
+  accounts        Account[]
+  transactions    Transaction[]
+  categories      Category[]
+  budgets         Budget[]
+  rules           CategorizationRule[]
+  preferences     UserPreferences?
+  imports         SyncImport[]
+  sessions        UserSession[]
+  goals           Goal[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+/// A signed-in device. NextAuth issues a JWT, but the token is also recorded
+/// here so the user can see and revoke individual sessions.
+model UserSession {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The `jti` claim of the session token.
+  tokenId    String   @unique
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+/// Per-user display and notification preferences.
+model UserPreferences {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// light | dark | system
+  theme              String   @default("system")
+  currency           String   @default("INR")
+  emailNotifications Boolean  @default(true)
+  budgetAlerts       Boolean  @default(true)
+  weeklySummary      Boolean  @default(false)
+  monthlyReport      Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// One account in the user's ledger. Balances are signed and derived from
+/// posted transactions.
+///
+/// The ledger has a single currency: `currency` always mirrors the user's
+/// preference, and changing the preference converts every stored amount
+/// (see `convertUserCurrency`). Keeping accounts on one currency is what
+/// makes totals, budgets and transfers reconcile without any exchange-rate
+/// lookup at read time.
+model Account {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  type          String    // CHECKING, SAVINGS, CREDIT, INVESTMENT, LOAN, OTHER
+  balance       Float     @default(0)
+  currency      String    @default("INR")
+  transactions  Transaction[]
+  imports       SyncImport[]
+  rules         CategorizationRule[]
+  goals         Goal[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+/// A record of one CSV import, shown in the sync history.
+model SyncImport {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId  String?
+  account    Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  fileName   String?
+  imported   Int       @default(0)
+  duplicates Int       @default(0)
+  status     String    @default("success")
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Transaction {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId       String
+  account         Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  amount          Float
+  date            DateTime
+  merchant        String?
+  notes           String?
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  isRecurring     Boolean  @default(false)
+  recurringRuleId String?
+  rule            CategorizationRule? @relation(fields: [recurringRuleId], references: [id], onDelete: SetNull)
+  externalId      String?
+  pending         Boolean  @default(false)
+  /// True for manual balance corrections. They keep an account's balance in
+  /// step with its ledger, but must not distort income/expense reporting.
+  isAdjustment    Boolean  @default(false)
+  /// Shared key linking the two legs of a move between the user's own
+  /// accounts (the outgoing leg is negative, the incoming leg positive).
+  /// Null on ordinary income and expense rows.
+  transferId      String?
+  /// The account on the other side of the transfer, so listings can show
+  /// where the money went without an extra lookup.
+  transferAccountId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, date])
+  @@index([accountId, date])
+  @@index([categoryId])
+  @@index([externalId])
+  @@index([transferId])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  icon      String?
+  color     String   @default("#6366f1")
+  parentId  String?
+  parent    Category? @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Category[] @relation("CategoryHierarchy")
+  transactions Transaction[]
+  budgets   Budget[]
+  rules     CategorizationRule[]
+  isDefault Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@index([parentId])
+}
+
+model Budget {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  /// The base monthly amount the user chose. Rollover is stored separately
+  /// so that computing the next month's rollover never compounds.
+  amount     Float
+  month      Int
+  year       Int
+  rollover   Boolean  @default(false)
+  /// Leftover funds carried over from the previous month (0 when rollover is
+  /// off). The effective budget is `amount + rolloverAmount`.
+  rolloverAmount Float @default(0)
+  spent      Float    @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, categoryId, month, year])
+  @@index([userId, year, month])
+}
+
+/// A savings target funded by one of the user's accounts. Progress is the
+/// account balance, so the figure always agrees with the ledger and never
+/// needs to be maintained by hand.
+model Goal {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId    String
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name         String
+  targetAmount Float
+  /// Optional deadline; the UI uses it to show the monthly pace needed.
+  targetDate   DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([accountId])
+}
+
+model CategorizationRule {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pattern     String
+  matchType   String       // CONTAINS, REGEX, EXACT
+  field       String       // MERCHANT, NOTES
+  categoryId  String
+  category    Category     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  priority    Int          @default(0)
+  isActive    Boolean      @default(true)
+  /// When true this rule is a recurring schedule, not just a categoriser.
+  isRecurring Boolean      @default(false)
+  /// WEEKLY | MONTHLY | QUARTERLY | YEARLY
+  frequency   String?
+  /// Amount of each occurrence.
+  amount      Float?
+  /// Account the occurrences are posted to.
+  accountId   String?
+  account     Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  /// The next date an occurrence should be created.
+  nextDate    DateTime?
+  /// Date of the first occurrence.
+  startDate   DateTime?
+  transactions Transaction[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([userId])
+  @@index([categoryId])
+  @@index([isRecurring, nextDate])
+}
