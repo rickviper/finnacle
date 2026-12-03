@@ -98,4 +98,39 @@ test.describe('Import ownership and deduplication', () => {
     expect(finalA.account.balance).toBe(-5);
     expect(finalB.account.balance).toBe(-5);
   });
+
+  test('maps category names and rejects malformed amount strings', async ({ page }) => {
+    await signupAndLogin(page, uniqueEmail('import-fields'), 'password123', 'Import Fields');
+    const accountId = await createAccount(page, 'Import Fields Account', 'CHECKING', 0);
+    const categoryId = await createCategory(page, 'CSV Dining');
+
+    const response = await page.request.post('/api/sync/import', {
+      multipart: {
+        file: {
+          name: 'fields.csv',
+          mimeType: 'text/csv',
+          buffer: Buffer.from(`Date,Description,Amount,Category
+2026-01-15,Valid Category,10.00,CSV Dining
+2026-01-15,Bad Code,100USD,
+2026-01-16,Bad Decimal,12.34.56,`),
+        },
+        accountId,
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+    expect(await response.json()).toMatchObject({
+      imported: 1,
+      duplicates: 0,
+      skipped: 2,
+    });
+
+    const transactions = await (
+      await page.request.get(`/api/transactions?accountId=${accountId}`)
+    ).json();
+    expect(transactions.pagination.total).toBe(1);
+    expect(transactions.transactions[0].merchant).toBe('Valid Category');
+    expect(transactions.transactions[0].category?.id).toBe(categoryId);
+    const account = await (await page.request.get(`/api/accounts/${accountId}`)).json();
+    expect(account.account.balance).toBe(10);
+  });
 });

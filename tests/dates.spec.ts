@@ -138,8 +138,10 @@ test.describe('Calendar and reporting integrity', () => {
     await page.goto('/dashboard/transactions');
     await page.getByTestId('add-transaction-button').click();
 
-    const now = new Date();
-    const expected = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const expected = await page.evaluate(() => {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    });
     await expect(page.locator('input[type="date"]').first()).toHaveValue(expected);
   });
 });

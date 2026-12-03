@@ -155,13 +155,25 @@ async function runImport(options: {
     validRows.map((r) => ({ merchant: r.merchant, notes: r.notes }))
   );
 
+  // CSV category names are meaningful input, not preview-only text. Resolve
+  // them against this user's categories; an explicit JSON categoryId and a
+  // matching rule both take precedence over the name.
+  const userCategories = await prisma.category.findMany({
+    where: { userId },
+    select: { id: true, name: true },
+  });
+  const categoryIdByName = new Map(
+    userCategories.map((category) => [category.name.toLowerCase(), category.id])
+  );
+
   // Hashes are computed from normalised values so a re-import in a different
   // date/amount format still dedupes.
   const transactionsWithHash = validRows.map((row, idx) => ({
     ...row,
     categoryId: categorized[idx].matched
       ? categorized[idx].categoryId
-      : row.providedCategoryId ?? null,
+      : row.providedCategoryId ??
+        (row.category ? categoryIdByName.get(row.category.toLowerCase()) ?? null : null),
     externalId: row.providedExternalId ?? transactionHash(row.date, row.amount, row.merchant),
   }));
 

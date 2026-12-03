@@ -208,8 +208,11 @@ export function parseFlexibleAmount(value: string): number | null {
   const negative = /^\(.*\)$/.test(trimmed) || trimmed.startsWith('-');
   trimmed = trimmed.replace(/[()]/g, '');
   trimmed = trimmed.replace(/[$€£¥₹,\s]/g, '');
+  if (!trimmed) return null;
 
-  const parsed = Number.parseFloat(trimmed);
+  // parseFloat silently accepts a valid prefix (12.34.56 or 100USD). Number
+  // requires the entire sanitized value to be numeric.
+  const parsed = Number(trimmed);
   if (isNaN(parsed) || !isFinite(parsed)) return null;
 
   return negative ? -Math.abs(parsed) : parsed;
