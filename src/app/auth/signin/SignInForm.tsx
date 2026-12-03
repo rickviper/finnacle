@@ -21,6 +21,19 @@ const signInSchema = z.object({
 
 type SignInFormValues = z.infer<typeof signInSchema>;
 
+/** Only same-origin absolute paths may be used after authentication. */
+function safeCallbackPath(value: string): string {
+  try {
+    const destination = new URL(value, window.location.origin);
+    if (!value.startsWith('/') || destination.origin !== window.location.origin) {
+      return '/dashboard';
+    }
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return '/dashboard';
+  }
+}
+
 function SignInForm() {
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get('callbackUrl') || '/dashboard';
@@ -63,8 +76,9 @@ function SignInForm() {
 
     // A full navigation is intentional. A client-side push can re-use a
     // prefetched /dashboard redirect from before the session cookie existed,
-    // which leaves the user on the sign-in screen until they reload.
-    window.location.assign(callbackUrl.startsWith('/') ? callbackUrl : '/dashboard');
+    // which leaves the user on the sign-in screen until they reload. URL
+    // parsing also rejects //host and backslash variants, not just http(s).
+    window.location.assign(safeCallbackPath(callbackUrl));
   };
 
   const onSubmit = async (data: SignInFormValues) => {

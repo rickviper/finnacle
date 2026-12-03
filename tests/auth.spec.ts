@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { uniqueEmail, signupAndLogin } from './helpers';
+import { uniqueEmail, signupAndLogin, signOut } from './helpers';
 
 test.describe('Authentication Flow', () => {
   test('signup and login flow', async ({ page }) => {
@@ -43,6 +43,33 @@ test.describe('Authentication Flow', () => {
 
     await page.goto('/auth/signin');
     await expect(page).toHaveURL(/.*dashboard/, { timeout: 15000 });
+  });
+
+  test('sign-in rejects external callbacks and preserves local callbacks', async ({
+    page,
+  }) => {
+    const email = uniqueEmail('auth-callback');
+    await signupAndLogin(page, email, 'password123', 'Callback User');
+
+    for (const callback of ['//example.com', '/\\\\example.com']) {
+      await signOut(page);
+      await page.goto(
+        `/auth/signin?callbackUrl=${encodeURIComponent(callback)}`
+      );
+      await page.getByTestId('signin-email').fill(email);
+      await page.getByTestId('signin-password').fill('password123');
+      await page.getByTestId('signin-submit').click();
+      await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30000 });
+    }
+
+    await signOut(page);
+    await page.goto(
+      `/auth/signin?callbackUrl=${encodeURIComponent('/dashboard/accounts')}`
+    );
+    await page.getByTestId('signin-email').fill(email);
+    await page.getByTestId('signin-password').fill('password123');
+    await page.getByTestId('signin-submit').click();
+    await expect(page).toHaveURL(/\/dashboard\/accounts$/, { timeout: 30000 });
   });
 
   test('dashboard shows charts', async ({ page }) => {
