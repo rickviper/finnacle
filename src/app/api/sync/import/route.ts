@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { withUserWriteLock } from '@/lib/write-lock';
 import {
   parseCsv,
   normalizeCsvRow,
@@ -164,16 +165,29 @@ async function runImport(options: {
     externalId: row.providedExternalId ?? transactionHash(row.date, row.amount, row.merchant),
   }));
 
+  // External ids identify a row within one account, not across the whole
+  // ledger. The same bank transaction can legitimately be imported into two
+  // different accounts without either one blocking the other.
   const existingHashes = await prisma.transaction.findMany({
     where: {
       userId,
+      accountId,
       externalId: { in: transactionsWithHash.map(t => t.externalId) },
     },
     select: { externalId: true },
   });
   const existingHashSet = new Set(existingHashes.map(t => t.externalId));
 
-  const newTransactions = transactionsWithHash.filter(t => !existingHashSet.has(t.externalId));
+  // Check the batch itself as well as the database. Without this set, repeated
+  // rows in one CSV all pass the database lookup and are inserted together.
+  const seenHashSet = new Set<string>();
+  const newTransactions = transactionsWithHash.filter((t) => {
+    if (existingHashSet.has(t.externalId) || seenHashSet.has(t.externalId)) {
+      return false;
+    }
+    seenHashSet.add(t.externalId);
+    return true;
+  });
   const duplicates = transactionsWithHash.length - newTransactions.length;
 
   if (newTransactions.length === 0) {
@@ -305,12 +319,14 @@ export async function POST(request: NextRequest) {
 
       const rows = table.rows.map((_, idx) => validateRow(normalizeCsvRow(table, idx)));
 
-      const result = await runImport({
-        userId: session.user.id,
-        accountId,
-        rows,
-        fileName: file.name,
-      });
+      const result = await withUserWriteLock(session.user.id, () =>
+        runImport({
+          userId: session.user.id,
+          accountId,
+          rows,
+          fileName: file.name,
+        })
+      );
 
       return NextResponse.json(result);
     }
@@ -332,6 +348,25 @@ export async function POST(request: NextRequest) {
     });
     if (!account) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+    }
+
+    // A JSON caller chooses category ids directly. They must receive the same
+    // ownership check as account ids, otherwise one user's transaction can be
+    // attached to another user's category and distort its transaction count.
+    const categoryIds = [
+      ...new Set(
+        transactions
+          .map((t) => t.categoryId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      ),
+    ];
+    if (categoryIds.length > 0) {
+      const ownedCategories = await prisma.category.count({
+        where: { userId: session.user.id, id: { in: categoryIds } },
+      });
+      if (ownedCategories !== categoryIds.length) {
+        return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+      }
     }
 
     const rows = transactions.map((t, idx) => {
@@ -363,12 +398,14 @@ export async function POST(request: NextRequest) {
       } satisfies ImportableRow;
     });
 
-    const result = await runImport({
-      userId: session.user.id,
-      accountId,
-      rows,
-      fileName: null,
-    });
+    const result = await withUserWriteLock(session.user.id, () =>
+      runImport({
+        userId: session.user.id,
+        accountId,
+        rows,
+        fileName: null,
+      })
+    );
 
     return NextResponse.json(result);
   } catch (error) {
