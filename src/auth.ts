@@ -151,6 +151,20 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       return session;
     },
   },
+  events: {
+    async signOut(message) {
+      if (!('token' in message)) return;
+      const sessionId = message.token?.sessionId;
+      if (typeof sessionId !== 'string') return;
+
+      // Clearing the JWT cookie ends the browser session. Revoke its device
+      // row too, otherwise the settings page keeps listing it as active.
+      await prisma.userSession.updateMany({
+        where: { tokenId: sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    },
+  },
   session: { strategy: 'jwt', maxAge: 30 * 24 * 60 * 60, updateAge: 24 * 60 * 60 },
   secret: process.env.AUTH_SECRET,
   trustHost: true,

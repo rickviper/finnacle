@@ -29,6 +29,7 @@ interface ActiveSession {
   ipAddress: string | null;
   createdAt: string;
   lastSeenAt: string;
+  current: boolean;
 }
 
 /**
@@ -367,7 +368,7 @@ export function SecuritySettings() {
                     <div>
                       <p className="font-medium flex items-center gap-2">
                         {s.device}
-                        {idx === 0 && <Badge variant="outline" className="text-xs">This device</Badge>}
+                        {s.current && <Badge variant="outline" className="text-xs">This device</Badge>}
                       </p>
                       <p className="text-sm text-muted-foreground">
                         {s.ipAddress ?? 'Unknown IP'} • signed in{' '}

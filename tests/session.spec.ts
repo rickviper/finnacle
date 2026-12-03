@@ -70,4 +70,40 @@ test.describe('Session lifecycle', () => {
 
     await secondContext.close();
   });
+
+  test('signing out revokes the device row', async ({ page }) => {
+    const email = uniqueEmail('session-signout');
+    await signupAndLogin(page, email, 'password123', 'Session Signout User');
+
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/, { timeout: 15000 });
+
+    await signInOnPage(page, email, 'password123');
+    const sessions = await (await page.request.get('/api/auth/sessions')).json();
+    expect(sessions.sessions).toHaveLength(1);
+  });
+
+  test('the current session is identified by token, not list position', async ({
+    page,
+    browser,
+  }) => {
+    const email = uniqueEmail('session-current');
+    await signupAndLogin(page, email, 'password123', 'Session Current User');
+    const firstSessions = await (await page.request.get('/api/auth/sessions')).json();
+    const firstId = firstSessions.sessions[0].id;
+
+    const secondContext = await browser.newContext();
+    const secondPage = await secondContext.newPage();
+    await signInOnPage(secondPage, email, 'password123');
+    const secondSessions = await (
+      await secondPage.request.get('/api/auth/sessions')
+    ).json();
+    const current = secondSessions.sessions.filter(
+      (session: { current: boolean }) => session.current
+    );
+    expect(current).toHaveLength(1);
+    expect(current[0].id).not.toBe(firstId);
+
+    await secondContext.close();
+  });
 });

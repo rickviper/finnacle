@@ -35,6 +35,7 @@ export async function GET() {
         ipAddress: s.ipAddress,
         createdAt: s.createdAt,
         lastSeenAt: s.lastSeenAt,
+        current: s.tokenId === session.sessionId,
       })),
     });
   } catch (error) {
