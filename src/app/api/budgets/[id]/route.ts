@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { withUserWriteLock } from '@/lib/write-lock';
+import { calculateRolloverAmount } from '@/lib/budgets';
 
 const budgetUpdateSchema = z.object({
   amount: z.number().positive().optional(),
@@ -39,6 +40,8 @@ export async function GET(
         },
         amount: { lt: 0 },
         pending: false,
+        isAdjustment: false,
+        transferId: null,
       },
       select: { amount: true },
     });
@@ -88,9 +91,24 @@ export async function PUT(
         return NextResponse.json({ error: 'Budget not found' }, { status: 404 });
       }
 
+      let rolloverAmount: number | undefined;
+      if (parsed.data.rollover === false) {
+        rolloverAmount = 0;
+      } else if (parsed.data.rollover === true && !budget.rollover) {
+        rolloverAmount = await calculateRolloverAmount(
+          session.user.id,
+          budget.categoryId,
+          budget.month,
+          budget.year
+        );
+      }
+
       const updated = await prisma.budget.update({
         where: { id },
-        data: parsed.data,
+        data: {
+          ...parsed.data,
+          ...(rolloverAmount === undefined ? {} : { rolloverAmount }),
+        },
         include: { category: { select: { id: true, name: true, color: true, icon: true } } },
       });
 

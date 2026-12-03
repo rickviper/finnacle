@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { withUserWriteLock } from '@/lib/write-lock';
+import { calculateRolloverAmount } from '@/lib/budgets';
 
 const budgetSchema = z.object({
   categoryId: z.string().cuid(),
@@ -43,6 +44,8 @@ export async function GET(request: NextRequest) {
             },
             amount: { lt: 0 },
             pending: false,
+            isAdjustment: false,
+            transferId: null,
           },
           select: { categoryId: true, amount: true },
         })
@@ -90,48 +93,9 @@ export async function POST(request: NextRequest) {
     const { categoryId, amount, month, year, rollover } = parsed.data;
 
     return withUserWriteLock(session.user.id, async () => {
-      // When rollover is enabled, carry the unused amount of the previous
-      // month's budget into this one.
-      const previousMonth = month === 1 ? 12 : month - 1;
-      const previousYear = month === 1 ? year - 1 : year;
-
-      const previousBudget = await prisma.budget.findUnique({
-        where: {
-          userId_categoryId_month_year: {
-            userId: session.user.id,
-            categoryId,
-            month: previousMonth,
-            year: previousYear,
-          },
-        },
-      });
-
-      let rolloverAmount = 0;
-      if (rollover && previousBudget) {
-        const previousTransactions = await prisma.transaction.findMany({
-          where: {
-            userId: session.user.id,
-            categoryId,
-            date: {
-              gte: new Date(previousYear, previousMonth - 1, 1),
-              lt: new Date(previousYear, previousMonth, 1),
-            },
-            amount: { lt: 0 },
-            pending: false,
-          },
-          select: { amount: true },
-        });
-
-        const previousSpent = previousTransactions.reduce(
-          (sum, t) => sum + Math.abs(t.amount),
-          0
-        );
-        // The carry is computed from the previous month's *base* amount only,
-        // never from amount + its own rollover , otherwise leftovers would
-        // compound every month.
-        const previousUnused = previousBudget.amount - previousSpent;
-        rolloverAmount = previousUnused > 0 ? previousUnused : 0;
-      }
+      const rolloverAmount = rollover
+        ? await calculateRolloverAmount(session.user.id, categoryId, month, year)
+        : 0;
 
       const category = await prisma.category.findFirst({
         where: { id: categoryId, userId: session.user.id },
@@ -158,6 +122,8 @@ export async function POST(request: NextRequest) {
           },
           amount: { lt: 0 },
           pending: false,
+          isAdjustment: false,
+          transferId: null,
         },
         select: { amount: true },
       });

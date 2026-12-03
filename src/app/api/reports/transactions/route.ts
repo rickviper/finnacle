@@ -4,10 +4,11 @@ import { endOfDay, startOfDay } from 'date-fns';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { isValidDateOrDateTime, parseDateOnly } from '@/lib/dates';
 
 const dateOnlyOrIso = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}(T.+)?/, 'Expected YYYY-MM-DD or an ISO timestamp');
+  .refine(isValidDateOrDateTime, 'Expected a real YYYY-MM-DD date or ISO timestamp');
 
 /** Treat an empty string as "no filter"; the page posts every field. */
 const emptyToUndefined = (schema: z.ZodString) =>
@@ -31,12 +32,16 @@ const reportBodySchema = z.object({
 
 function rangeStart(value: string | undefined): Date | undefined {
   if (!value) return undefined;
-  return startOfDay(new Date(value));
+  // Date-only filters are calendar days in the server's local timezone. Using
+  // new Date(value) here would start from UTC midnight and can shift the day.
+  const localDate = parseDateOnly(value);
+  return localDate ?? startOfDay(new Date(value));
 }
 
 function rangeEnd(value: string | undefined): Date | undefined {
   if (!value) return undefined;
-  return endOfDay(new Date(value));
+  const localDate = parseDateOnly(value);
+  return localDate ? endOfDay(localDate) : endOfDay(new Date(value));
 }
 
 /**
@@ -59,6 +64,9 @@ function buildReportWhere(options: {
   if (options.excludeAdjustments) {
     where.isAdjustment = false;
     where.transferId = null;
+    // Summaries describe settled cash flow, just like balances and budgets.
+    // Raw exports still include pending rows and their status.
+    where.pending = false;
   }
   if (options.accountId) where.accountId = options.accountId;
   if (options.categoryId) where.categoryId = options.categoryId;

@@ -233,6 +233,8 @@ export async function GET() {
             date: { gte: monthStart, lt: nextMonth },
             amount: { lt: 0 },
             pending: false,
+            isAdjustment: false,
+            transferId: null,
           },
           select: { categoryId: true, amount: true },
         })

@@ -1,3 +1,5 @@
+import { isValidDateOnly, parseDateOnly } from '@/lib/dates';
+
 /**
  * Shared CSV handling for the bank-sync import.
  *
@@ -149,8 +151,12 @@ export function parseFlexibleDate(value: string): Date | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
 
-  // ISO 8601 (with or without time / timezone).
+  // ISO 8601 (with or without time / timezone). A bank's date-only value is
+  // a local calendar day, not UTC midnight that can fall in another month.
   if (/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(trimmed)) {
+    const datePart = trimmed.slice(0, 10);
+    if (!isValidDateOnly(datePart)) return null;
+    if (trimmed.length === 10) return parseDateOnly(trimmed);
     const date = new Date(trimmed);
     return isNaN(date.getTime()) ? null : date;
   }
@@ -160,7 +166,14 @@ export function parseFlexibleDate(value: string): Date | null {
   if (slash) {
     const [, month, day, year] = slash;
     const date = new Date(Number(year), Number(month) - 1, Number(day));
-    return isNaN(date.getTime()) ? null : date;
+    if (
+      date.getFullYear() !== Number(year) ||
+      date.getMonth() !== Number(month) - 1 ||
+      date.getDate() !== Number(day)
+    ) {
+      return null;
+    }
+    return date;
   }
 
   // DD.MM.YYYY (European dotted style).
@@ -168,7 +181,14 @@ export function parseFlexibleDate(value: string): Date | null {
   if (dotted) {
     const [, day, month, year] = dotted;
     const date = new Date(Number(year), Number(month) - 1, Number(day));
-    return isNaN(date.getTime()) ? null : date;
+    if (
+      date.getFullYear() !== Number(year) ||
+      date.getMonth() !== Number(month) - 1 ||
+      date.getDate() !== Number(day)
+    ) {
+      return null;
+    }
+    return date;
   }
 
   // Last resort: let the engine try (e.g. "Nov 5, 2026").

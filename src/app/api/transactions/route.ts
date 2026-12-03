@@ -4,11 +4,12 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { withUserWriteLock } from '@/lib/write-lock';
+import { isValidDateOrDateTime } from '@/lib/dates';
 
 const transactionSchema = z.object({
   accountId: z.string().cuid(),
   amount: z.number(),
-  date: z.string().datetime(),
+  date: z.string().datetime().refine(isValidDateOrDateTime, 'Invalid calendar date'),
   merchant: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
   categoryId: z.string().cuid().optional().nullable(),

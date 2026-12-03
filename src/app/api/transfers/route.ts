@@ -3,12 +3,13 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { withUserWriteLock } from '@/lib/write-lock';
+import { isValidDateOrDateTime } from '@/lib/dates';
 
 const transferSchema = z.object({
   fromAccountId: z.string().cuid(),
   toAccountId: z.string().cuid(),
   amount: z.number().positive('Amount must be greater than zero'),
-  date: z.string().datetime(),
+  date: z.string().datetime().refine(isValidDateOrDateTime, 'Invalid calendar date'),
   notes: z.string().optional().nullable(),
 });
 

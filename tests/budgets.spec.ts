@@ -625,3 +625,80 @@ test.describe('Budgets Page UI', () => {
     );
   });
 });
+
+test.describe('Rollover integrity', () => {
+  test('unused rollover survives more than one month', async ({ page }) => {
+    await signupAndLogin(page, uniqueEmail('rollover-chain'), 'password123', 'Rollover Chain');
+    const categoryId = await createCategory(page, 'Rollover Chain Category');
+    const now = new Date();
+    const firstMonth = now.getMonth() + 1;
+    const firstYear = now.getFullYear();
+    const secondDate = new Date(firstYear, firstMonth, 1);
+    const thirdDate = new Date(firstYear, firstMonth + 1, 1);
+
+    await createBudget(page, categoryId, 100, firstMonth, firstYear, true);
+    await createBudget(
+      page,
+      categoryId,
+      100,
+      secondDate.getMonth() + 1,
+      secondDate.getFullYear(),
+      true
+    );
+    const thirdId = await createBudget(
+      page,
+      categoryId,
+      100,
+      thirdDate.getMonth() + 1,
+      thirdDate.getFullYear(),
+      true
+    );
+
+    const third = await (await page.request.get(`/api/budgets/${thirdId}`)).json();
+    expect(third.budget.rolloverAmount).toBe(200);
+    expect(third.budget.totalAmount).toBe(300);
+  });
+
+  test('disabling rollover clears carry and enabling it recalculates', async ({ page }) => {
+    await signupAndLogin(page, uniqueEmail('rollover-toggle'), 'password123', 'Rollover Toggle');
+    const categoryId = await createCategory(page, 'Rollover Toggle Category');
+    const now = new Date();
+    const previousDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    await createBudget(
+      page,
+      categoryId,
+      100,
+      previousDate.getMonth() + 1,
+      previousDate.getFullYear(),
+      true
+    );
+    const currentId = await createBudget(
+      page,
+      categoryId,
+      100,
+      now.getMonth() + 1,
+      now.getFullYear(),
+      true
+    );
+
+    const disabled = await page.request.put(`/api/budgets/${currentId}`, {
+      data: { rollover: false },
+    });
+    expect(disabled.ok()).toBeTruthy();
+    const disabledBudget = await (
+      await page.request.get(`/api/budgets/${currentId}`)
+    ).json();
+    expect(disabledBudget.budget.rolloverAmount).toBe(0);
+    expect(disabledBudget.budget.totalAmount).toBe(100);
+
+    const enabled = await page.request.put(`/api/budgets/${currentId}`, {
+      data: { rollover: true },
+    });
+    expect(enabled.ok()).toBeTruthy();
+    const enabledBudget = await (
+      await page.request.get(`/api/budgets/${currentId}`)
+    ).json();
+    expect(enabledBudget.budget.rolloverAmount).toBe(100);
+    expect(enabledBudget.budget.totalAmount).toBe(200);
+  });
+});

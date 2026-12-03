@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidDateOnly } from '@/lib/dates';
 
 /**
  * Validation shared by the goals API and the goal form.
@@ -18,7 +19,10 @@ export const goalSchema = z.object({
    */
   targetDate: z
     .union([
-      z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD'),
+      z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD')
+        .refine(isValidDateOnly, 'Enter a real calendar date'),
       z.literal(''),
       z.null(),
     ])

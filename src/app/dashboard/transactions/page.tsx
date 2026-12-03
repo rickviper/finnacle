@@ -16,6 +16,7 @@ import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '
 import { Badge } from '@/components/ui/badge';
 import { CategoryDot } from '@/components/category-dot';
 import { ALL_FILTER_VALUE, cn } from '@/lib/utils';
+import { isValidDateOnly, parseDateOnly, toLocalDateInputValue } from '@/lib/dates';
 import { useToast } from '@/hooks/use-toast';
 import { z } from 'zod';
 import { useForm } from 'react-hook-form';
@@ -24,7 +25,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 const transactionSchema = z.object({
   accountId: z.string().min(1, 'Account is required'),
   amount: z.number({ error: 'Amount is required' }),
-  date: z.string().min(1, 'Date is required'),
+  date: z
+    .string()
+    .min(1, 'Date is required')
+    .refine(isValidDateOnly, 'Enter a real calendar date'),
   type: z.enum(['income', 'expense']).default('expense'),
   merchant: z.string().optional(),
   notes: z.string().optional(),
@@ -43,7 +47,10 @@ const transferFormSchema = z
     fromAccountId: z.string().min(1, 'Choose the account to move money from'),
     toAccountId: z.string().min(1, 'Choose the account to move money to'),
     amount: z.number({ error: 'Amount is required' }).positive('Amount must be greater than zero'),
-    date: z.string().min(1, 'Date is required'),
+    date: z
+    .string()
+    .min(1, 'Date is required')
+    .refine(isValidDateOnly, 'Enter a real calendar date'),
     notes: z.string().optional(),
   })
   .refine((data) => data.fromAccountId !== data.toAccountId, {
@@ -132,7 +139,7 @@ export default function TransactionsPage() {
     defaultValues: {
       accountId: '',
       amount: 0,
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateInputValue(new Date()),
       type: 'expense',
       merchant: '',
       notes: '',
@@ -148,7 +155,7 @@ export default function TransactionsPage() {
       fromAccountId: '',
       toAccountId: '',
       amount: 0,
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateInputValue(new Date()),
       notes: '',
     },
   });
@@ -211,7 +218,7 @@ export default function TransactionsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...data,
-          date: new Date(data.date).toISOString(),
+          date: parseDateOnly(data.date)!.toISOString(),
           amount: data.type === 'expense' ? -Math.abs(data.amount) : Math.abs(data.amount),
         }),
       });
@@ -220,7 +227,7 @@ export default function TransactionsPage() {
         toast({ title: editingTransaction ? 'Transaction updated' : 'Transaction created' });
         setDialogOpen(false);
         setEditingTransaction(null);
-        form.reset({ date: new Date().toISOString().split('T')[0] });
+        form.reset({ date: toLocalDateInputValue(new Date()) });
         fetchData();
       } else {
         const err = await res.json();
@@ -238,7 +245,7 @@ export default function TransactionsPage() {
     form.reset({
       accountId: txn.account.id,
       amount: Math.abs(txn.amount),
-      date: txn.date.split('T')[0],
+      date: toLocalDateInputValue(new Date(txn.date)),
       type: txn.amount >= 0 ? 'income' : 'expense',
       merchant: txn.merchant || '',
       notes: txn.notes || '',
@@ -275,7 +282,7 @@ export default function TransactionsPage() {
 
   const handleNew = () => {
     setEditingTransaction(null);
-    form.reset({ date: new Date().toISOString().split('T')[0], type: 'expense' });
+    form.reset({ date: toLocalDateInputValue(new Date()), type: 'expense' });
     setDialogOpen(true);
   };
 
@@ -284,7 +291,7 @@ export default function TransactionsPage() {
       fromAccountId: '',
       toAccountId: '',
       amount: 0,
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateInputValue(new Date()),
       notes: '',
     });
     setTransferDialogOpen(true);
@@ -300,7 +307,7 @@ export default function TransactionsPage() {
           fromAccountId: data.fromAccountId,
           toAccountId: data.toAccountId,
           amount: data.amount,
-          date: new Date(data.date).toISOString(),
+          date: parseDateOnly(data.date)!.toISOString(),
           notes: data.notes || null,
         }),
       });
@@ -633,7 +640,7 @@ export default function TransactionsPage() {
                   <Button type="submit" disabled={isSubmitting} data-testid="transaction-submit-button">
                     {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Save'}
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => { setDialogOpen(false); setEditingTransaction(null); form.reset({ date: new Date().toISOString().split('T')[0] }); }}>
+                  <Button type="button" variant="outline" onClick={() => { setDialogOpen(false); setEditingTransaction(null); form.reset({ date: toLocalDateInputValue(new Date()) }); }}>
                     Cancel
                   </Button>
                 </DialogFooter>
