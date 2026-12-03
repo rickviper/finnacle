@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createCategory, signupAndLogin, uniqueEmail } from './helpers';
+import { createAccount, createCategory, createRule, signupAndLogin, uniqueEmail } from './helpers';
 
 test.describe('Categorization Rules CRUD', () => {
   test.beforeEach(async ({ page }) => {
@@ -210,5 +210,37 @@ test.describe('Categorization Rules CRUD', () => {
     expect(deleteResponse.status()).toBe(404);
 
     await context2.close();
+  });
+
+  test('applies rules to new transactions without overriding an explicit category', async ({
+    page,
+  }) => {
+    const automaticId = await createCategory(page, 'Automatic Merchant Category');
+    const explicitId = await createCategory(page, 'Explicit Merchant Category');
+    const accountId = await createAccount(page, 'Rule Creation Account', 'CHECKING', 0);
+    await createRule(page, 'AUTOSHOP', 'CONTAINS', 'MERCHANT', automaticId);
+
+    const automatic = await page.request.post('/api/transactions', {
+      data: {
+        accountId,
+        amount: -10,
+        date: new Date().toISOString(),
+        merchant: 'AutoShop Center',
+      },
+    });
+    expect(automatic.ok()).toBeTruthy();
+    expect((await automatic.json()).transaction.category?.id).toBe(automaticId);
+
+    const explicit = await page.request.post('/api/transactions', {
+      data: {
+        accountId,
+        amount: -10,
+        date: new Date().toISOString(),
+        merchant: 'AutoShop Center',
+        categoryId: explicitId,
+      },
+    });
+    expect(explicit.ok()).toBeTruthy();
+    expect((await explicit.json()).transaction.category?.id).toBe(explicitId);
   });
 });

@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { withUserWriteLock } from '@/lib/write-lock';
 import { isValidDateOrDateTime } from '@/lib/dates';
+import { applyCategorizationRules } from '@/lib/categorization';
 
 const transactionSchema = z.object({
   accountId: z.string().cuid(),
@@ -154,6 +155,16 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Rules fill an uncategorized row, but never override an explicit user
+      // selection. CSV imports use the same matcher and priority ordering.
+      let effectiveCategoryId = categoryId ?? null;
+      if (!effectiveCategoryId) {
+        const [categorized] = await applyCategorizationRules(session.user.id, [
+          { merchant, notes },
+        ]);
+        effectiveCategoryId = categorized.categoryId;
+      }
+
       // The ledger row and the balance update are one atomic step: a failure
       // between them would leave the account out of sync with its ledger.
       const transaction = await prisma.$transaction(async (tx) => {
@@ -165,7 +176,7 @@ export async function POST(request: NextRequest) {
             date: new Date(date),
             merchant,
             notes,
-            categoryId,
+            categoryId: effectiveCategoryId,
             isRecurring,
             pending,
           },

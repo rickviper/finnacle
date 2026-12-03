@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { withUserWriteLock } from '@/lib/write-lock';
+import { applyCategorizationRules } from '@/lib/categorization';
 import {
   parseCsv,
   normalizeCsvRow,
@@ -49,44 +50,6 @@ const uploadSchema = z.object({
   accountId: z.string().cuid(),
   transactions: z.array(csvRowSchema).min(1),
 });
-
-async function applyCategorizationRules(
-  userId: string,
-  transactions: Array<{ merchant?: string | null; notes?: string | null }>
-): Promise<Array<{ categoryId: string | null; matched: boolean }>> {
-  const rules = await prisma.categorizationRule.findMany({
-    where: { userId, isActive: true },
-    orderBy: { priority: 'desc' },
-  });
-
-  return transactions.map(txn => {
-    for (const rule of rules) {
-      const fieldValue = rule.field === 'MERCHANT' ? (txn.merchant || '') : (txn.notes || '');
-      let matched = false;
-
-      switch (rule.matchType) {
-        case 'CONTAINS':
-          matched = fieldValue.toLowerCase().includes(rule.pattern.toLowerCase());
-          break;
-        case 'EXACT':
-          matched = fieldValue.toLowerCase() === rule.pattern.toLowerCase();
-          break;
-        case 'REGEX':
-          try {
-            matched = new RegExp(rule.pattern, 'i').test(fieldValue);
-          } catch {
-            matched = false;
-          }
-          break;
-      }
-
-      if (matched) {
-        return { categoryId: rule.categoryId, matched: true };
-      }
-    }
-    return { categoryId: null, matched: false };
-  });
-}
 
 /**
  * Validate one raw CSV row into an importable transaction.
