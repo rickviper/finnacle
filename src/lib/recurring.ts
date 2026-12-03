@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 export type Frequency = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 
@@ -64,6 +65,15 @@ export function advanceDate(from: Date, frequency: Frequency): Date {
 export async function materializeDueRecurring(
   userId: string,
   today = new Date()
+): Promise<number> {
+  // Parallel dashboard requests must not both pass the same existence check
+  // and post the same occurrence. The lock also covers the balance update.
+  return withUserWriteLock(userId, () => materializeDueRecurringLocked(userId, today));
+}
+
+async function materializeDueRecurringLocked(
+  userId: string,
+  today: Date
 ): Promise<number> {
   const due = await prisma.categorizationRule.findMany({
     where: {

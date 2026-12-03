@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 const transactionUpdateSchema = z.object({
   accountId: z.string().cuid().optional(),
@@ -73,90 +74,90 @@ export async function PUT(
       return NextResponse.json({ error: 'Invalid input', details: parsed.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const transaction = await prisma.transaction.findFirst({
-      where: { id, userId: session.user.id },
-    });
+    return withUserWriteLock(session.user.id, async () => {
+      // Read the row only after acquiring the user's write lock. Otherwise two
+      // concurrent edits can both calculate deltas from the same old amount.
+      const transaction = await prisma.transaction.findFirst({
+        where: { id, userId: session.user.id },
+      });
 
-    if (!transaction) {
-      return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
-    }
+      if (!transaction) {
+        return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
+      }
 
-    // A transfer is a pair of linked rows; editing one leg alone would break
-    // the pairing. Deleting and recreating the transfer is the supported path.
-    if (transaction.transferId) {
-      return NextResponse.json(
-        { error: 'Transfers cannot be edited. Delete the transfer and create a new one.' },
-        { status: 400 }
+      // A transfer is a pair of linked rows; editing one leg alone would break
+      // the pairing. Deleting and recreating the transfer is the supported path.
+      if (transaction.transferId) {
+        return NextResponse.json(
+          { error: 'Transfers cannot be edited. Delete the transfer and create a new one.' },
+          { status: 400 }
+        );
+      }
+
+      if (parsed.data.accountId && parsed.data.accountId !== transaction.accountId) {
+        const account = await prisma.account.findFirst({
+          where: { id: parsed.data.accountId, userId: session.user.id },
+        });
+        if (!account) {
+          return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+        }
+      }
+
+      if (parsed.data.categoryId) {
+        const category = await prisma.category.findFirst({
+          where: { id: parsed.data.categoryId, userId: session.user.id },
+        });
+        if (!category) {
+          return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+        }
+      }
+
+      // The effective post-update state, filling in unchanged fields.
+      const oldAccountId = transaction.accountId;
+      const newAccountId = parsed.data.accountId ?? transaction.accountId;
+      const oldContribution = signedContribution(transaction.amount, transaction.pending);
+      const newContribution = signedContribution(
+        parsed.data.amount ?? transaction.amount,
+        parsed.data.pending ?? transaction.pending
       );
-    }
 
-    if (parsed.data.accountId && parsed.data.accountId !== transaction.accountId) {
-      const account = await prisma.account.findFirst({
-        where: { id: parsed.data.accountId, userId: session.user.id },
-      });
-      if (!account) {
-        return NextResponse.json({ error: 'Account not found' }, { status: 404 });
-      }
-    }
+      const oldAccountDelta =
+        oldAccountId === newAccountId
+          ? newContribution - oldContribution
+          : -oldContribution;
+      const newAccountDelta = oldAccountId === newAccountId ? 0 : newContribution;
 
-    if (parsed.data.categoryId) {
-      const category = await prisma.category.findFirst({
-        where: { id: parsed.data.categoryId, userId: session.user.id },
-      });
-      if (!category) {
-        return NextResponse.json({ error: 'Category not found' }, { status: 404 });
-      }
-    }
-
-    // The effective post-update state, filling in unchanged fields.
-    const oldAccountId = transaction.accountId;
-    const newAccountId = parsed.data.accountId ?? transaction.accountId;
-    const oldContribution = signedContribution(transaction.amount, transaction.pending);
-    const newContribution = signedContribution(
-      parsed.data.amount ?? transaction.amount,
-      parsed.data.pending ?? transaction.pending
-    );
-
-    // Deltas per account, derived from the invariant
-    // "balance === sum of signed contributions of its posted transactions".
-    // The same expression covers amount edits, pending <-> posted flips and
-    // account moves, in any combination.
-    const oldAccountDelta =
-      oldAccountId === newAccountId
-        ? newContribution - oldContribution
-        : -oldContribution;
-    const newAccountDelta = oldAccountId === newAccountId ? 0 : newContribution;
-
-    const updated = await prisma.$transaction(async (tx) => {
-      const updatedTx = await tx.transaction.update({
-        where: { id },
-        data: {
-          ...parsed.data,
-          date: parsed.data.date ? new Date(parsed.data.date) : undefined,
-        },
-        include: {
-          account: { select: { id: true, name: true, type: true } },
-          category: { select: { id: true, name: true, color: true, icon: true } },
-        },
-      });
-
-      if (oldAccountDelta !== 0) {
-        await tx.account.update({
-          where: { id: oldAccountId },
-          data: { balance: { increment: oldAccountDelta } },
+      const updated = await prisma.$transaction(async (tx) => {
+        const updatedTx = await tx.transaction.update({
+          where: { id },
+          data: {
+            ...parsed.data,
+            date: parsed.data.date ? new Date(parsed.data.date) : undefined,
+          },
+          include: {
+            account: { select: { id: true, name: true, type: true } },
+            category: { select: { id: true, name: true, color: true, icon: true } },
+          },
         });
-      }
-      if (newAccountDelta !== 0) {
-        await tx.account.update({
-          where: { id: newAccountId },
-          data: { balance: { increment: newAccountDelta } },
-        });
-      }
 
-      return updatedTx;
+        if (oldAccountDelta !== 0) {
+          await tx.account.update({
+            where: { id: oldAccountId },
+            data: { balance: { increment: oldAccountDelta } },
+          });
+        }
+        if (newAccountDelta !== 0) {
+          await tx.account.update({
+            where: { id: newAccountId },
+            data: { balance: { increment: newAccountDelta } },
+          });
+        }
+
+        return updatedTx;
+      });
+
+      return NextResponse.json({ transaction: updated });
     });
-
-    return NextResponse.json({ transaction: updated });
   } catch (error) {
     console.error('PUT /api/transactions/[id] error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -174,51 +175,53 @@ export async function DELETE(
     }
 
     const { id } = await params;
-    const transaction = await prisma.transaction.findFirst({
-      where: { id, userId: session.user.id },
-    });
+    return withUserWriteLock(session.user.id, async () => {
+      const transaction = await prisma.transaction.findFirst({
+        where: { id, userId: session.user.id },
+      });
 
-    if (!transaction) {
-      return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
-    }
+      if (!transaction) {
+        return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
+      }
 
-    // The ledger row(s) and the balance corrections are one atomic step.
-    await prisma.$transaction(async (tx) => {
-      if (transaction.transferId) {
-        // Deleting one leg of a transfer removes the transfer: both rows go,
-        // and both balances are restored.
-        const legs = await tx.transaction.findMany({
-          where: { userId: session.user.id, transferId: transaction.transferId },
-        });
+      // The ledger row(s) and the balance corrections are one atomic step.
+      await prisma.$transaction(async (tx) => {
+        if (transaction.transferId) {
+          // Deleting one leg of a transfer removes the transfer: both rows go,
+          // and both balances are restored.
+          const legs = await tx.transaction.findMany({
+            where: { userId: session.user.id, transferId: transaction.transferId },
+          });
 
-        for (const leg of legs) {
-          const contribution = signedContribution(leg.amount, leg.pending);
-          if (contribution !== 0) {
-            await tx.account.update({
-              where: { id: leg.accountId },
-              data: { balance: { decrement: contribution } },
-            });
+          for (const leg of legs) {
+            const contribution = signedContribution(leg.amount, leg.pending);
+            if (contribution !== 0) {
+              await tx.account.update({
+                where: { id: leg.accountId },
+                data: { balance: { decrement: contribution } },
+              });
+            }
           }
+
+          await tx.transaction.deleteMany({
+            where: { userId: session.user.id, transferId: transaction.transferId },
+          });
+          return;
         }
 
-        await tx.transaction.deleteMany({
-          where: { userId: session.user.id, transferId: transaction.transferId },
-        });
-        return;
-      }
+        const contribution = signedContribution(transaction.amount, transaction.pending);
+        if (contribution !== 0) {
+          await tx.account.update({
+            where: { id: transaction.accountId },
+            data: { balance: { decrement: contribution } },
+          });
+        }
 
-      const contribution = signedContribution(transaction.amount, transaction.pending);
-      if (contribution !== 0) {
-        await tx.account.update({
-          where: { id: transaction.accountId },
-          data: { balance: { decrement: contribution } },
-        });
-      }
+        await tx.transaction.delete({ where: { id } });
+      });
 
-      await tx.transaction.delete({ where: { id } });
+      return NextResponse.json({ success: true });
     });
-
-    return NextResponse.json({ success: true });
   } catch (error) {
     console.error('DELETE /api/transactions/[id] error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

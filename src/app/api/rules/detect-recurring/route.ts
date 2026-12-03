@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { advanceDate, frequencyForDays } from '@/lib/recurring';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 interface RecurringCandidate {
   merchant: string;
@@ -160,80 +161,82 @@ export async function POST(request: NextRequest) {
     } = parsed.data;
 
     if (createRule) {
-      const {
-        merchant,
-        categoryId,
-        pattern,
-        matchType,
-        field,
-        amount,
-        avgDaysBetween,
-        lastDate,
-        accountId: candidateAccountId,
-      } = candidate;
-
-      // A confirmed recurring schedule needs an account to post to and a
-      // cadence to follow.
-      const targetAccount = accountId || candidateAccountId || null;
-      const frequency = makeRecurring
-        ? frequencyForDays(Number(avgDaysBetween) || 30)
-        : null;
-      const start = lastDate ? new Date(lastDate) : new Date();
-      const nextDate = makeRecurring ? advanceDate(start, frequency!) : null;
-
-      // Referenced records must belong to the caller: a rule pointing at
-      // another user's category or account would corrupt their books.
-      if (categoryId) {
-        const category = await prisma.category.findFirst({
-          where: { id: categoryId, userId: session.user.id },
-          select: { id: true },
-        });
-        if (!category) {
-          return NextResponse.json({ error: 'Category not found' }, { status: 404 });
-        }
-      }
-
-      if (targetAccount) {
-        const account = await prisma.account.findFirst({
-          where: { id: targetAccount, userId: session.user.id },
-          select: { id: true },
-        });
-        if (!account) {
-          return NextResponse.json({ error: 'Account not found' }, { status: 404 });
-        }
-      }
-
-      const rule = await prisma.categorizationRule.create({
-        data: {
-          userId: session.user.id,
-          pattern: pattern || merchant,
-          matchType: matchType || 'CONTAINS',
-          field: field || 'MERCHANT',
+      return withUserWriteLock(session.user.id, async () => {
+        const {
+          merchant,
           categoryId,
-          priority: 10,
-          isActive: true,
-          isRecurring: Boolean(makeRecurring),
-          frequency,
-          // Keep the sign: a negative amount is an expense.
-          amount: makeRecurring ? Number(amount) || 0 : null,
-          accountId: makeRecurring ? targetAccount : null,
-          startDate: makeRecurring ? start : null,
-          nextDate,
-        },
-      });
+          pattern,
+          matchType,
+          field,
+          amount,
+          avgDaysBetween,
+          lastDate,
+          accountId: candidateAccountId,
+        } = candidate;
 
-      if (markTransactions) {
-        await prisma.transaction.updateMany({
-          where: {
+        // A confirmed recurring schedule needs an account to post to and a
+        // cadence to follow.
+        const targetAccount = accountId || candidateAccountId || null;
+        const frequency = makeRecurring
+          ? frequencyForDays(Number(avgDaysBetween) || 30)
+          : null;
+        const start = lastDate ? new Date(lastDate) : new Date();
+        const nextDate = makeRecurring ? advanceDate(start, frequency!) : null;
+
+        // Referenced records must belong to the caller: a rule pointing at
+        // another user's category or account would corrupt their books.
+        if (categoryId) {
+          const category = await prisma.category.findFirst({
+            where: { id: categoryId, userId: session.user.id },
+            select: { id: true },
+          });
+          if (!category) {
+            return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+          }
+        }
+
+        if (targetAccount) {
+          const account = await prisma.account.findFirst({
+            where: { id: targetAccount, userId: session.user.id },
+            select: { id: true },
+          });
+          if (!account) {
+            return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+          }
+        }
+
+        const rule = await prisma.categorizationRule.create({
+          data: {
             userId: session.user.id,
-            merchant,
-            isRecurring: false,
+            pattern: pattern || merchant,
+            matchType: matchType || 'CONTAINS',
+            field: field || 'MERCHANT',
+            categoryId,
+            priority: 10,
+            isActive: true,
+            isRecurring: Boolean(makeRecurring),
+            frequency,
+            // Keep the sign: a negative amount is an expense.
+            amount: makeRecurring ? Number(amount) || 0 : null,
+            accountId: makeRecurring ? targetAccount : null,
+            startDate: makeRecurring ? start : null,
+            nextDate,
           },
-          data: { isRecurring: true, recurringRuleId: rule.id },
         });
-      }
 
-      return NextResponse.json({ rule, success: true });
+        if (markTransactions) {
+          await prisma.transaction.updateMany({
+            where: {
+              userId: session.user.id,
+              merchant,
+              isRecurring: false,
+            },
+            data: { isRecurring: true, recurringRuleId: rule.id },
+          });
+        }
+
+        return NextResponse.json({ rule, success: true });
+      });
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });

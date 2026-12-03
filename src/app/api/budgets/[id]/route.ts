@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 const budgetUpdateSchema = z.object({
   amount: z.number().positive().optional(),
@@ -78,21 +79,23 @@ export async function PUT(
       return NextResponse.json({ error: 'Invalid input', details: parsed.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const budget = await prisma.budget.findFirst({
-      where: { id, userId: session.user.id },
+    return withUserWriteLock(session.user.id, async () => {
+      const budget = await prisma.budget.findFirst({
+        where: { id, userId: session.user.id },
+      });
+
+      if (!budget) {
+        return NextResponse.json({ error: 'Budget not found' }, { status: 404 });
+      }
+
+      const updated = await prisma.budget.update({
+        where: { id },
+        data: parsed.data,
+        include: { category: { select: { id: true, name: true, color: true, icon: true } } },
+      });
+
+      return NextResponse.json({ budget: updated });
     });
-
-    if (!budget) {
-      return NextResponse.json({ error: 'Budget not found' }, { status: 404 });
-    }
-
-    const updated = await prisma.budget.update({
-      where: { id },
-      data: parsed.data,
-      include: { category: { select: { id: true, name: true, color: true, icon: true } } },
-    });
-
-    return NextResponse.json({ budget: updated });
   } catch (error) {
     console.error('PUT /api/budgets/[id] error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

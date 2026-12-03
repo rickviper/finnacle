@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 import { ACCOUNT_PUBLIC_SELECT } from '@/lib/accounts';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 /**
  * `currency` is not editable here. Changing it would silently reinterpret
@@ -66,60 +67,62 @@ export async function PUT(
       );
     }
 
-    const account = await prisma.account.findFirst({
-      where: { id, userId: session.user.id },
-    });
-
-    if (!account) {
-      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
-    }
-
-    if (parsed.data.name && parsed.data.name !== account.name) {
-      const existing = await prisma.account.findFirst({
-        where: { userId: session.user.id, name: parsed.data.name, NOT: { id } },
+    return withUserWriteLock(session.user.id, async () => {
+      const account = await prisma.account.findFirst({
+        where: { id, userId: session.user.id },
       });
-      if (existing) {
-        return NextResponse.json({ error: 'Account with this name already exists' }, { status: 400 });
+
+      if (!account) {
+        return NextResponse.json({ error: 'Account not found' }, { status: 404 });
       }
-    }
 
-    const oldBalance = account.balance;
-
-    // A manual balance change is recorded as an adjustment transaction so the
-    // invariant "balance === sum of signed transactions" keeps holding. Both
-    // writes happen atomically: a failure must not leave them out of sync.
-    const updated = await prisma.$transaction(async (tx) => {
-      const updatedAccount = await tx.account.update({
-        where: { id },
-        data: {
-          name: parsed.data.name,
-          type: parsed.data.type,
-          balance: parsed.data.balance,
-        },
-        select: ACCOUNT_PUBLIC_SELECT,
-      });
-
-      if (parsed.data.balance !== undefined && parsed.data.balance !== oldBalance) {
-        const diff = parsed.data.balance - oldBalance;
-        await tx.transaction.create({
-          data: {
-            userId: session.user.id,
-            accountId: id,
-            amount: diff,
-            date: new Date(),
-            merchant: 'Balance Adjustment',
-            categoryId: null,
-            notes: 'Manual balance correction',
-            pending: false,
-            isAdjustment: true,
-          },
+      if (parsed.data.name && parsed.data.name !== account.name) {
+        const existing = await prisma.account.findFirst({
+          where: { userId: session.user.id, name: parsed.data.name, NOT: { id } },
         });
+        if (existing) {
+          return NextResponse.json({ error: 'Account with this name already exists' }, { status: 400 });
+        }
       }
 
-      return updatedAccount;
-    });
+      const oldBalance = account.balance;
 
-    return NextResponse.json({ account: updated });
+      // A manual balance change is recorded as an adjustment transaction so the
+      // invariant "balance === sum of signed transactions" keeps holding. Both
+      // writes happen atomically: a failure must not leave them out of sync.
+      const updated = await prisma.$transaction(async (tx) => {
+        const updatedAccount = await tx.account.update({
+          where: { id },
+          data: {
+            name: parsed.data.name,
+            type: parsed.data.type,
+            balance: parsed.data.balance,
+          },
+          select: ACCOUNT_PUBLIC_SELECT,
+        });
+
+        if (parsed.data.balance !== undefined && parsed.data.balance !== oldBalance) {
+          const diff = parsed.data.balance - oldBalance;
+          await tx.transaction.create({
+            data: {
+              userId: session.user.id,
+              accountId: id,
+              amount: diff,
+              date: new Date(),
+              merchant: 'Balance Adjustment',
+              categoryId: null,
+              notes: 'Manual balance correction',
+              pending: false,
+              isAdjustment: true,
+            },
+          });
+        }
+
+        return updatedAccount;
+      });
+
+      return NextResponse.json({ account: updated });
+    });
   } catch (error) {
     console.error('PUT /api/accounts/[id] error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

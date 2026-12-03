@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 const ruleUpdateSchema = z.object({
   pattern: z.string().min(1).optional(),
@@ -65,48 +66,50 @@ export async function PUT(
       );
     }
 
-    const rule = await prisma.categorizationRule.findFirst({
-      where: { id, userId: session.user.id },
-    });
-
-    if (!rule) {
-      return NextResponse.json({ error: 'Rule not found' }, { status: 404 });
-    }
-
-    if (parsed.data.categoryId) {
-      const category = await prisma.category.findFirst({
-        where: { id: parsed.data.categoryId, userId: session.user.id },
+    return withUserWriteLock(session.user.id, async () => {
+      const rule = await prisma.categorizationRule.findFirst({
+        where: { id, userId: session.user.id },
       });
-      if (!category) {
-        return NextResponse.json({ error: 'Category not found' }, { status: 404 });
-      }
-    }
 
-    if (parsed.data.accountId) {
-      const account = await prisma.account.findFirst({
-        where: { id: parsed.data.accountId, userId: session.user.id },
+      if (!rule) {
+        return NextResponse.json({ error: 'Rule not found' }, { status: 404 });
+      }
+
+      if (parsed.data.categoryId) {
+        const category = await prisma.category.findFirst({
+          where: { id: parsed.data.categoryId, userId: session.user.id },
+        });
+        if (!category) {
+          return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+        }
+      }
+
+      if (parsed.data.accountId) {
+        const account = await prisma.account.findFirst({
+          where: { id: parsed.data.accountId, userId: session.user.id },
+        });
+        if (!account) {
+          return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+        }
+      }
+
+      const updated = await prisma.categorizationRule.update({
+        where: { id },
+        data: {
+          ...parsed.data,
+          // A rule that stops being recurring must not keep a schedule.
+          ...(parsed.data.isRecurring === false
+            ? { nextDate: null, amount: null, accountId: null, frequency: null }
+            : {}),
+        },
+        include: {
+          category: { select: { id: true, name: true, color: true } },
+          account: { select: { id: true, name: true } },
+        },
       });
-      if (!account) {
-        return NextResponse.json({ error: 'Account not found' }, { status: 404 });
-      }
-    }
 
-    const updated = await prisma.categorizationRule.update({
-      where: { id },
-      data: {
-        ...parsed.data,
-        // A rule that stops being recurring must not keep a schedule.
-        ...(parsed.data.isRecurring === false
-          ? { nextDate: null, amount: null, accountId: null, frequency: null }
-          : {}),
-      },
-      include: {
-        category: { select: { id: true, name: true, color: true } },
-        account: { select: { id: true, name: true } },
-      },
+      return NextResponse.json({ rule: updated });
     });
-
-    return NextResponse.json({ rule: updated });
   } catch (error) {
     console.error('PUT /api/rules/[id] error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

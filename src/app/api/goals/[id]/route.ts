@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { presentGoal } from '@/lib/goals';
 import { goalSchema } from '@/lib/goal-schema';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 const goalUpdateSchema = goalSchema.partial();
 
@@ -26,55 +27,57 @@ export async function PUT(
     }
 
     const { id } = await params;
-    const existing = await findGoal(session.user.id, id);
-    if (!existing) {
-      return NextResponse.json({ error: 'Goal not found' }, { status: 404 });
-    }
-
-    const parsed = goalUpdateSchema.safeParse(await request.json());
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Invalid input', details: parsed.error.flatten().fieldErrors },
-        { status: 400 }
-      );
-    }
-
-    const { name, targetAmount, accountId, targetDate, notes } = parsed.data;
-
-    if (accountId && accountId !== existing.accountId) {
-      const account = await prisma.account.findFirst({
-        where: { id: accountId, userId: session.user.id },
-      });
-      if (!account) {
-        return NextResponse.json({ error: 'Account not found' }, { status: 400 });
+    return withUserWriteLock(session.user.id, async () => {
+      const existing = await findGoal(session.user.id, id);
+      if (!existing) {
+        return NextResponse.json({ error: 'Goal not found' }, { status: 404 });
       }
-    }
 
-    const goal = await prisma.goal.update({
-      where: { id },
-      data: {
-        name,
-        targetAmount,
-        accountId,
-        targetDate:
-          targetDate === undefined
-            ? undefined
-            : targetDate
-              ? new Date(`${targetDate}T00:00:00`)
-              : null,
-        notes:
-          notes === undefined
-            ? undefined
-            : notes === null || !notes.trim()
-              ? null
-              : notes.trim(),
-      },
-      include: {
-        account: { select: { id: true, name: true, balance: true, currency: true } },
-      },
+      const parsed = goalUpdateSchema.safeParse(await request.json());
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: 'Invalid input', details: parsed.error.flatten().fieldErrors },
+          { status: 400 }
+        );
+      }
+
+      const { name, targetAmount, accountId, targetDate, notes } = parsed.data;
+
+      if (accountId && accountId !== existing.accountId) {
+        const account = await prisma.account.findFirst({
+          where: { id: accountId, userId: session.user.id },
+        });
+        if (!account) {
+          return NextResponse.json({ error: 'Account not found' }, { status: 400 });
+        }
+      }
+
+      const goal = await prisma.goal.update({
+        where: { id },
+        data: {
+          name,
+          targetAmount,
+          accountId,
+          targetDate:
+            targetDate === undefined
+              ? undefined
+              : targetDate
+                ? new Date(`${targetDate}T00:00:00`)
+                : null,
+          notes:
+            notes === undefined
+              ? undefined
+              : notes === null || !notes.trim()
+                ? null
+                : notes.trim(),
+        },
+        include: {
+          account: { select: { id: true, name: true, balance: true, currency: true } },
+        },
+      });
+
+      return NextResponse.json({ goal: presentGoal(goal) });
     });
-
-    return NextResponse.json({ goal: presentGoal(goal) });
   } catch (error) {
     console.error('PUT /api/goals/[id] error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

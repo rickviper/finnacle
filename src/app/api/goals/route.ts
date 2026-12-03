@@ -3,6 +3,7 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { listGoals, presentGoal } from '@/lib/goals';
 import { goalSchema } from '@/lib/goal-schema';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 export async function GET() {
   try {
@@ -37,30 +38,32 @@ export async function POST(request: NextRequest) {
 
     const { name, targetAmount, accountId, targetDate, notes } = parsed.data;
 
-    // Fetching through the userId guard makes another user's account
-    // indistinguishable from a missing one.
-    const account = await prisma.account.findFirst({
-      where: { id: accountId, userId: session.user.id },
-    });
-    if (!account) {
-      return NextResponse.json({ error: 'Account not found' }, { status: 400 });
-    }
+    return withUserWriteLock(session.user.id, async () => {
+      // Fetching through the userId guard makes another user's account
+      // indistinguishable from a missing one.
+      const account = await prisma.account.findFirst({
+        where: { id: accountId, userId: session.user.id },
+      });
+      if (!account) {
+        return NextResponse.json({ error: 'Account not found' }, { status: 400 });
+      }
 
-    const goal = await prisma.goal.create({
-      data: {
-        userId: session.user.id,
-        accountId,
-        name,
-        targetAmount,
-        targetDate: targetDate ? new Date(`${targetDate}T00:00:00`) : null,
-        notes: notes?.trim() ? notes.trim() : null,
-      },
-      include: {
-        account: { select: { id: true, name: true, balance: true, currency: true } },
-      },
-    });
+      const goal = await prisma.goal.create({
+        data: {
+          userId: session.user.id,
+          accountId,
+          name,
+          targetAmount,
+          targetDate: targetDate ? new Date(`${targetDate}T00:00:00`) : null,
+          notes: notes?.trim() ? notes.trim() : null,
+        },
+        include: {
+          account: { select: { id: true, name: true, balance: true, currency: true } },
+        },
+      });
 
-    return NextResponse.json({ goal: presentGoal(goal) }, { status: 201 });
+      return NextResponse.json({ goal: presentGoal(goal) }, { status: 201 });
+    });
   } catch (error) {
     console.error('POST /api/goals error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

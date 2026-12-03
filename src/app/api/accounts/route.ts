@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { SUPPORTED_CURRENCIES } from '@/lib/currencies';
 import { ACCOUNT_PUBLIC_SELECT } from '@/lib/accounts';
 import { getPreferences } from '@/lib/preferences';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 /**
  * `currency` is accepted only so a client can say which currency it believes
@@ -61,38 +62,40 @@ export async function POST(request: NextRequest) {
 
     const { name, type, balance, currency } = parsed.data;
 
-    // The ledger has one currency. An account in any other currency would be
-    // added to totals as if the numbers were comparable, so reject it and tell
-    // the user where to change the currency instead.
-    const { currency: ledgerCurrency } = await getPreferences(session.user.id);
-    if (currency && currency !== ledgerCurrency) {
-      return NextResponse.json(
-        {
-          error: `Accounts use your ledger currency (${ledgerCurrency}). Change the currency in Settings to use ${currency}.`,
+    return withUserWriteLock(session.user.id, async () => {
+      // The ledger has one currency. An account in any other currency would be
+      // added to totals as if the numbers were comparable, so reject it and tell
+      // the user where to change the currency instead.
+      const { currency: ledgerCurrency } = await getPreferences(session.user.id);
+      if (currency && currency !== ledgerCurrency) {
+        return NextResponse.json(
+          {
+            error: `Accounts use your ledger currency (${ledgerCurrency}). Change the currency in Settings to use ${currency}.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const existing = await prisma.account.findFirst({
+        where: { userId: session.user.id, name },
+      });
+      if (existing) {
+        return NextResponse.json({ error: 'Account with this name already exists' }, { status: 400 });
+      }
+
+      const account = await prisma.account.create({
+        data: {
+          userId: session.user.id,
+          name,
+          type,
+          balance,
+          currency: ledgerCurrency,
         },
-        { status: 400 }
-      );
-    }
+        select: ACCOUNT_PUBLIC_SELECT,
+      });
 
-    const existing = await prisma.account.findFirst({
-      where: { userId: session.user.id, name },
+      return NextResponse.json({ account }, { status: 201 });
     });
-    if (existing) {
-      return NextResponse.json({ error: 'Account with this name already exists' }, { status: 400 });
-    }
-
-    const account = await prisma.account.create({
-      data: {
-        userId: session.user.id,
-        name,
-        type,
-        balance,
-        currency: ledgerCurrency,
-      },
-      select: ACCOUNT_PUBLIC_SELECT,
-    });
-
-    return NextResponse.json({ account }, { status: 201 });
   } catch (error) {
     console.error('POST /api/accounts error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

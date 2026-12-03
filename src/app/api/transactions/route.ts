@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 const transactionSchema = z.object({
   accountId: z.string().cuid(),
@@ -134,55 +135,57 @@ export async function POST(request: NextRequest) {
 
     const { accountId, amount, date, merchant, notes, categoryId, isRecurring, pending } = parsed.data;
 
-    const account = await prisma.account.findFirst({
-      where: { id: accountId, userId: session.user.id },
-    });
-
-    if (!account) {
-      return NextResponse.json({ error: 'Account not found' }, { status: 404 });
-    }
-
-    if (categoryId) {
-      const category = await prisma.category.findFirst({
-        where: { id: categoryId, userId: session.user.id },
+    return withUserWriteLock(session.user.id, async () => {
+      const account = await prisma.account.findFirst({
+        where: { id: accountId, userId: session.user.id },
       });
-      if (!category) {
-        return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+
+      if (!account) {
+        return NextResponse.json({ error: 'Account not found' }, { status: 404 });
       }
-    }
 
-    // The ledger row and the balance update are one atomic step: a failure
-    // between them would leave the account out of sync with its ledger.
-    const transaction = await prisma.$transaction(async (tx) => {
-      const created = await tx.transaction.create({
-        data: {
-          userId: session.user.id,
-          accountId,
-          amount,
-          date: new Date(date),
-          merchant,
-          notes,
-          categoryId,
-          isRecurring,
-          pending,
-        },
-        include: {
-          account: { select: { id: true, name: true, type: true } },
-          category: { select: { id: true, name: true, color: true, icon: true } },
-        },
-      });
-
-      if (!pending) {
-        await tx.account.update({
-          where: { id: accountId },
-          data: { balance: { increment: amount } },
+      if (categoryId) {
+        const category = await prisma.category.findFirst({
+          where: { id: categoryId, userId: session.user.id },
         });
+        if (!category) {
+          return NextResponse.json({ error: 'Category not found' }, { status: 404 });
+        }
       }
 
-      return created;
-    });
+      // The ledger row and the balance update are one atomic step: a failure
+      // between them would leave the account out of sync with its ledger.
+      const transaction = await prisma.$transaction(async (tx) => {
+        const created = await tx.transaction.create({
+          data: {
+            userId: session.user.id,
+            accountId,
+            amount,
+            date: new Date(date),
+            merchant,
+            notes,
+            categoryId,
+            isRecurring,
+            pending,
+          },
+          include: {
+            account: { select: { id: true, name: true, type: true } },
+            category: { select: { id: true, name: true, color: true, icon: true } },
+          },
+        });
 
-    return NextResponse.json({ transaction }, { status: 201 });
+        if (!pending) {
+          await tx.account.update({
+            where: { id: accountId },
+            data: { balance: { increment: amount } },
+          });
+        }
+
+        return created;
+      });
+
+      return NextResponse.json({ transaction }, { status: 201 });
+    });
   } catch (error) {
     console.error('POST /api/transactions error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
