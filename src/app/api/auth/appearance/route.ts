@@ -15,7 +15,6 @@ import {
 } from '@/lib/fx';
 import {
   SUPPORTED_CURRENCIES,
-  SupportedCurrency,
   isSupportedCurrency,
 } from '@/lib/currencies';
 
@@ -59,46 +58,48 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // A currency change converts every amount the user already stored
-    // (transactions, balances, budgets, recurring rules). The rate comes from
-    // the live source; when it is unreachable and no manual rate was given,
-    // the request is held back so the client can ask the user for one.
+    // A currency change converts every amount the user already stored,
+    // including goal targets. The rate comes from the live source; when it is
+    // unreachable and no manual rate was given, the request is held back so
+    // the client can ask the user for one.
     const current = await getPreferences(session.user.id);
     const to = parsed.data.currency;
     let rate: number | null = null;
     let converted = false;
 
-    if (current.currency !== to) {
-      if (isSupportedCurrency(current.currency)) {
-        const from = current.currency as SupportedCurrency;
-        rate =
-          parsed.data.rate ??
-          (await getLatestRate(from, to));
-        if (rate === null) {
-          return NextResponse.json(
-            {
-              needsRate: true,
-              from,
-              to,
-              suggestedRate: getFallbackRate(from, to),
-            },
-            { status: 409 }
-          );
-        }
-        converted = true;
+    if (current.currency !== to && isSupportedCurrency(current.currency)) {
+      const from = current.currency;
+      rate = parsed.data.rate ?? (await getLatestRate(from, to));
+      if (rate === null) {
+        return NextResponse.json(
+          {
+            needsRate: true,
+            from,
+            to,
+            suggestedRate: getFallbackRate(from, to),
+          },
+          { status: 409 }
+        );
       }
-      // Legacy unsupported currency stored on the row: just switch the code.
+
+      // Amounts and the currency preference move in one transaction. Do not
+      // save the new preference before this succeeds: a failed conversion
+      // must leave the whole ledger in its old, internally consistent state.
+      converted = await convertUserCurrency(session.user.id, from, to, rate);
+      if (!converted) {
+        return NextResponse.json(
+          { error: 'Currency changed in another request. Reload and try again.' },
+          { status: 409 }
+        );
+      }
     }
 
-    const preferences = await updatePreferences(session.user.id, parsed.data);
-    if (rate !== null) {
-      await convertUserCurrency(
-        session.user.id,
-        current.currency as SupportedCurrency,
-        to,
-        rate
-      );
-    }
+    // Conversion already saved the currency. Updating only the theme here
+    // avoids overwriting a newer currency chosen by a concurrent request.
+    const preferences = await updatePreferences(session.user.id, {
+      theme: parsed.data.theme,
+      ...(rate === null ? { currency: to } : {}),
+    });
 
     // Mirror the theme into a cookie so the server can render the correct
     // colour scheme on the very first paint (no flash of the wrong theme).

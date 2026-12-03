@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { SupportedCurrency } from '@/lib/currencies';
+import { withUserWriteLock } from '@/lib/write-lock';
 
 /**
  * Offline estimates used only to pre-fill the manual-rate dialog when the
@@ -61,45 +62,69 @@ export function getFallbackRate(from: SupportedCurrency, to: SupportedCurrency):
 
 /**
  * Convert every stored amount of a user into `to` using `rate` (1 unit of
- * `from` in `to`): transaction ledger rows, account balances (and their
- * denominated currency), monthly budgets and recurring rules. This keeps
- * every derived figure (dashboard totals, budget usage, upcoming bills)
- * consistent with the new currency instead of only reformatting numbers.
+ * `from` in `to`). Returns false when another conversion changed the ledger
+ * currency first, so the caller can reject the stale request instead of
+ * multiplying the amounts a second time.
  */
 export async function convertUserCurrency(
   userId: string,
   from: SupportedCurrency,
   to: SupportedCurrency,
   rate: number
-): Promise<void> {
-  if (from === to) return;
-  if (!Number.isFinite(rate) || rate <= 0) return;
+): Promise<boolean> {
+  if (from === to) return true;
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error('Conversion rate must be a positive finite number');
+  }
 
-  // One atomic step: amounts and preferences must never disagree.
-  await prisma.$transaction([
-    prisma.transaction.updateMany({
+  return withUserWriteLock(userId, () => convertUserCurrencyLocked(userId, from, to, rate));
+}
+
+async function convertUserCurrencyLocked(
+  userId: string,
+  from: SupportedCurrency,
+  to: SupportedCurrency,
+  rate: number
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    // The guard belongs inside the transaction with the writes. Checking the
+    // preference in the route would allow two concurrent requests to convert
+    // the same starting balances independently.
+    const current = await tx.userPreferences.findUnique({
+      where: { userId },
+      select: { currency: true },
+    });
+    if (current?.currency !== from) return false;
+
+    await tx.transaction.updateMany({
       where: { userId },
       data: { amount: { multiply: rate } },
-    }),
-    prisma.account.updateMany({
+    });
+    await tx.account.updateMany({
       where: { userId },
       data: { balance: { multiply: rate }, currency: to },
-    }),
-    prisma.budget.updateMany({
+    });
+    await tx.budget.updateMany({
       where: { userId },
       data: {
         amount: { multiply: rate },
         rolloverAmount: { multiply: rate },
         spent: { multiply: rate },
       },
-    }),
-    prisma.categorizationRule.updateMany({
+    });
+    await tx.categorizationRule.updateMany({
       where: { userId, amount: { not: null } },
       data: { amount: { multiply: rate } },
-    }),
-    prisma.userPreferences.update({
+    });
+    await tx.goal.updateMany({
+      where: { userId },
+      data: { targetAmount: { multiply: rate } },
+    });
+    await tx.userPreferences.update({
       where: { userId },
       data: { currency: to },
-    }),
-  ]);
+    });
+
+    return true;
+  });
 }

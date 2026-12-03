@@ -87,7 +87,7 @@ test.describe('User preferences', () => {
     await signupAndLogin(page, uniqueEmail('pref-user-a'), 'password123', 'User A');
 
     const res = await page.request.put('/api/auth/appearance', {
-      data: { theme: 'dark', currency: 'EUR' },
+      data: { theme: 'dark', currency: 'EUR', rate: 0.02 },
     });
     expect(res.ok()).toBeTruthy();
 
@@ -103,7 +103,7 @@ test.describe('User preferences', () => {
     await signupAndLogin(page, uniqueEmail('pref-currency'), 'password123', 'Currency User');
 
     await page.request.put('/api/auth/appearance', {
-      data: { theme: 'system', currency: 'EUR' },
+      data: { theme: 'system', currency: 'EUR', rate: 0.02 },
     });
 
     await page.goto('/dashboard');
