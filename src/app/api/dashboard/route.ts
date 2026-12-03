@@ -325,7 +325,8 @@ export async function GET() {
         isRecurring: txn.isRecurring,
       })),
       upcomingBills,
-      budgets: budgetStatus.slice(0, 5),
+      // The page limits only the visible rows. Totals need every budget.
+      budgets: budgetStatus,
       budgetAlerts: alertsEnabled ? budgetAlerts : [],
       spendingByCategory: byCategory,
       cashFlow,

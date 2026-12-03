@@ -3,6 +3,29 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
 
+/** True when parentId is the category itself or one of its descendants. */
+async function wouldCreateCycle(
+  userId: string,
+  categoryId: string,
+  parentId: string
+): Promise<boolean> {
+  const visited = new Set<string>();
+  let currentId: string | null = parentId;
+
+  while (currentId) {
+    if (currentId === categoryId || visited.has(currentId)) return true;
+    visited.add(currentId);
+    const parent: { parentId: string | null } | null =
+      await prisma.category.findFirst({
+        where: { id: currentId, userId },
+        select: { parentId: true },
+      });
+    currentId = parent?.parentId ?? null;
+  }
+
+  return false;
+}
+
 const categoryUpdateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   icon: z.string().optional().nullable(),
@@ -85,6 +108,12 @@ export async function PUT(
       });
       if (!parent) {
         return NextResponse.json({ error: 'Parent category not found' }, { status: 404 });
+      }
+      if (await wouldCreateCycle(session.user.id, id, parsed.data.parentId)) {
+        return NextResponse.json(
+          { error: 'A category cannot be moved below one of its descendants' },
+          { status: 400 }
+        );
       }
     }
 

@@ -24,15 +24,25 @@ export async function GET(_request: NextRequest) {
     const categories = await prisma.category.findMany({
       where: { userId: session.user.id },
       include: {
-        children: {
-          include: { children: true },
-        },
         _count: { select: { transactions: true } },
       },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
 
-    return NextResponse.json({ categories });
+    // Build the complete tree from the flat rows. Fixed-depth Prisma includes
+    // leave deeper descendants without a children array and crash the UI.
+    type CategoryNode = (typeof categories)[number] & { children: CategoryNode[] };
+    const nodes = new Map<string, CategoryNode>();
+    for (const category of categories) {
+      nodes.set(category.id, { ...category, children: [] });
+    }
+    for (const category of nodes.values()) {
+      if (category.parentId) {
+        nodes.get(category.parentId)?.children.push(category);
+      }
+    }
+
+    return NextResponse.json({ categories: [...nodes.values()] });
   } catch (error) {
     console.error('GET /api/categories error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -186,14 +186,15 @@ export default function SyncPage() {
       });
 
       const result = await res.json();
-      setImportResult(result);
 
       if (res.ok) {
+        setImportResult(result);
         toast({ title: 'Import complete', description: result.message });
         setSelectedFile(null);
         setPreviewData(null);
         fetchData(); // Refresh accounts to show updated counts
       } else {
+        setImportResult(null);
         toast({ title: 'Import failed', description: result.error, variant: 'destructive' });
       }
     } catch {

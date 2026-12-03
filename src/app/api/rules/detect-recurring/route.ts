@@ -27,7 +27,9 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const minOccurrences = parseInt(searchParams.get('minOccurrences') || '3');
-    const maxDaysBetween = parseInt(searchParams.get('maxDaysBetween') || '35');
+    // Include quarterly schedules as the page advertises; callers can still
+    // request a narrower window explicitly.
+    const maxDaysBetween = parseInt(searchParams.get('maxDaysBetween') || '100');
     const lookbackMonths = parseInt(searchParams.get('lookbackMonths') || '6');
 
     const sinceDate = new Date();
@@ -229,6 +231,10 @@ export async function POST(request: NextRequest) {
             where: {
               userId: session.user.id,
               merchant,
+              // Only the occurrences that produced this candidate belong to
+              // the schedule, not every amount and account with this merchant.
+              amount,
+              accountId: candidateAccountId ?? undefined,
               isRecurring: false,
             },
             data: { isRecurring: true, recurringRuleId: rule.id },

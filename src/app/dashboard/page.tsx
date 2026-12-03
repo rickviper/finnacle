@@ -479,7 +479,7 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-3.5">
-                  {data.budgets.map((budget) => (
+                  {data.budgets.slice(0, 5).map((budget) => (
                     <div key={budget.id}>
                       <div className="flex items-baseline justify-between gap-3 text-sm">
                         <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
@@ -627,7 +627,12 @@ export default function DashboardPage() {
                           {billDueLabel(bill.nextDate)} · {bill.account.toLowerCase()}
                         </p>
                       </div>
-                      <span className="money shrink-0 text-sm text-negative">
+                      <span
+                        className={cn(
+                          'money shrink-0 text-sm',
+                          bill.amount >= 0 ? 'text-positive' : 'text-negative'
+                        )}
+                      >
                         {formatCurrency(bill.amount)}
                       </span>
                     </div>

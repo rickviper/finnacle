@@ -236,7 +236,7 @@ export default function BudgetsPage() {
             <Button variant="outline" size="icon" onClick={nextMonth} disabled={loading} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button>
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
               <DialogTrigger data-testid="add-budget-button" asChild>
-                <Button className="w-full sm:w-auto"><Plus className="mr-2 h-4 w-4" />Add Budget</Button>
+                <Button onClick={handleNew} className="w-full sm:w-auto"><Plus className="mr-2 h-4 w-4" />Add Budget</Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-[500px]" data-testid="dialog-content">
                 <Form form={form} onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4" data-testid="budget-form">

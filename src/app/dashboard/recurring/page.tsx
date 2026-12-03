@@ -53,7 +53,9 @@ export default function RecurringPage() {
       if (rulesRes.ok) {
         const rulesData = await rulesRes.json();
         setSchedules(
-          (rulesData.rules || []).filter((r: RecurringSchedule) => r.isRecurring)
+          (rulesData.rules || []).filter(
+            (r: RecurringSchedule) => r.isRecurring && r.isActive
+          )
         );
       }
 

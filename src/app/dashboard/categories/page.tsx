@@ -80,15 +80,14 @@ function CategoryRow({
       {expanded && hasChildren && (
         <div className="border-l-2 border-border ml-4">
           {category.children.map(child => (
-            // The handlers must capture the child, not the top-level row:
-            // passing `onEdit`/`onDelete` through unchanged made every child
-            // edit or delete its parent.
+            // Each row supplies its own category to these shared handlers.
+            // Closing over `child` here would make deeper rows edit their parent.
             <CategoryRow
               key={child.id}
               category={child}
               level={level + 1}
-              onEdit={() => onEdit(child)}
-              onDelete={() => onDelete(child.id)}
+              onEdit={onEdit}
+              onDelete={onDelete}
             />
           ))}
         </div>
@@ -206,6 +205,27 @@ export default function CategoriesPage() {
 
   const topLevelCategories = categories.filter(c => !c.parentId);
 
+  // A category and every descendant are invalid parent choices. Filtering
+  // only the row being edited allowed A <-> B cycles from the UI.
+  const invalidParentIds = new Set<string>();
+  if (editingCategory) {
+    invalidParentIds.add(editingCategory.id);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const category of categories) {
+        if (
+          category.parentId &&
+          invalidParentIds.has(category.parentId) &&
+          !invalidParentIds.has(category.id)
+        ) {
+          invalidParentIds.add(category.id);
+          changed = true;
+        }
+      }
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -215,7 +235,7 @@ export default function CategoriesPage() {
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
-            <Button data-testid="add-category-button">
+            <Button onClick={() => handleNew()} data-testid="add-category-button">
               <Plus className="mr-2 h-4 w-4" />
               Add Category
             </Button>
@@ -276,7 +296,7 @@ export default function CategoriesPage() {
                           </FormControl>
                           <SelectContent>
                             <SelectItem value={NO_PARENT_VALUE}>None (Top Level)</SelectItem>
-                            {categories.filter(c => c.id !== editingCategory?.id).map(cat => (
+                            {categories.filter(c => !invalidParentIds.has(c.id)).map(cat => (
                               <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                             ))}
                           </SelectContent>

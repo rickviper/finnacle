@@ -207,6 +207,19 @@ export default function TransactionsPage() {
     fetchData();
   }, [fetchData]);
 
+  // Dashboard shortcuts carry the intended type in the URL. Open the form
+  // once on arrival instead of treating both shortcuts as plain navigation.
+  useEffect(() => {
+    const type = new URLSearchParams(window.location.search).get('type');
+    if (type !== 'income' && type !== 'expense') return;
+    setEditingTransaction(null);
+    form.reset({
+      date: toLocalDateInputValue(new Date()),
+      type,
+    });
+    setDialogOpen(true);
+  }, [form]);
+
   const handleSubmit = async (data: TransactionForm) => {
     setIsSubmitting(true);
     try {
@@ -792,7 +805,7 @@ export default function TransactionsPage() {
           </div>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground">
-              Showing {((pagination.page - 1) * pagination.limit) + 1} to {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} transactions
+              Showing {pagination.total === 0 ? 0 : ((pagination.page - 1) * pagination.limit) + 1} to {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} transactions
             </p>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => setPagination(p => ({ ...p, page: p.page - 1 }))} disabled={!pagination.hasPrev || loading}>
