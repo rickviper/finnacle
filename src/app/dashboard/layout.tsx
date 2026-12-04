@@ -20,6 +20,7 @@ import {
   ListChecks,
   FileBarChart,
   Target,
+  Telescope,
 } from 'lucide-react';
 
 /**
@@ -59,7 +60,10 @@ const navGroups = [
   },
   {
     label: 'Insight',
-    items: [{ name: 'Reports', href: '/dashboard/reports', icon: FileBarChart }],
+    items: [
+      { name: 'Reports', href: '/dashboard/reports', icon: FileBarChart },
+      { name: 'Foresight', href: '/dashboard/foresight', icon: Telescope },
+    ],
   },
 ];
 
