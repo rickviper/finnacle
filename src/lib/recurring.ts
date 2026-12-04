@@ -1,7 +1,9 @@
 import { prisma } from '@/lib/prisma';
 import { withUserWriteLock } from '@/lib/write-lock';
+import { advanceDate, Frequency } from '@/lib/foresight/schedule';
 
-export type Frequency = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+export { advanceDate } from '@/lib/foresight/schedule';
+export type { Frequency } from '@/lib/foresight/schedule';
 
 /**
  * Turn an average gap in days into a calendar frequency.
@@ -11,49 +13,6 @@ export function frequencyForDays(days: number): Frequency {
   if (days <= 45) return 'MONTHLY';
   if (days <= 135) return 'QUARTERLY';
   return 'YEARLY';
-}
-
-/**
- * The next occurrence after `from` for a given frequency.
- *
- * Month arithmetic is clamped so a schedule that lands on the 31st does not
- * skip February.
- */
-export function advanceDate(from: Date, frequency: Frequency): Date {
-  const next = new Date(from);
-
-  switch (frequency) {
-    case 'WEEKLY':
-      next.setDate(next.getDate() + 7);
-      break;
-    case 'MONTHLY': {
-      const day = next.getDate();
-      next.setDate(1);
-      next.setMonth(next.getMonth() + 1);
-      // Clamp to the last valid day of the target month.
-      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-      next.setDate(Math.min(day, lastDay));
-      break;
-    }
-    case 'QUARTERLY': {
-      const day = next.getDate();
-      next.setDate(1);
-      next.setMonth(next.getMonth() + 3);
-      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-      next.setDate(Math.min(day, lastDay));
-      break;
-    }
-    case 'YEARLY': {
-      const day = next.getDate();
-      next.setDate(1);
-      next.setFullYear(next.getFullYear() + 1);
-      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-      next.setDate(Math.min(day, lastDay));
-      break;
-    }
-  }
-
-  return next;
 }
 
 /**
