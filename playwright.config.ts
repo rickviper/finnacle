@@ -12,7 +12,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
-  workers: process.env.CI ? 1 : undefined,
+  // Six or more workers can reset connections against the single SQLite-backed
+  // test server. Three keeps the full suite parallel without overloading it.
+  workers: process.env.CI ? 1 : 3,
   // The suite runs against a production build and a shared SQLite database,
   // so parallel workers need more headroom than the 30s default.
   timeout: 60000,
