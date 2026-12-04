@@ -13,6 +13,7 @@ import { useCurrency } from '@/components/currency-provider';
 import { cn } from '@/lib/utils';
 import { projectForesight } from '@/lib/foresight/engine';
 import { ProjectionChart } from '@/components/foresight/ProjectionChart';
+import { ExplanationPanel } from '@/components/foresight/ExplanationPanel';
 import { OverrideEditor } from '@/components/foresight/OverrideEditor';
 import type {
   ForesightSnapshot,
@@ -410,6 +411,8 @@ export default function ForesightPage() {
                   </CardContent>
                 </Card>
               )}
+
+              <ExplanationPanel explanation={projection.explanations} />
 
               <ProjectionChart current={currentProjection} scenario={projection} />
 

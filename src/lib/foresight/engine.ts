@@ -1,4 +1,5 @@
 import { advanceDate } from './schedule';
+import { explainForesight } from './explain';
 import type {
   ForesightSnapshot,
   ProjectionMonth,
@@ -32,12 +33,12 @@ function progress(saved: number, target: number): number {
   return target > 0 ? Math.max(0, saved) / target : 0;
 }
 
-/** Project a snapshot without reading or mutating the database. */
-export function projectForesight(
+/** Calculate a snapshot without reading or mutating the database. */
+function calculateForesight(
   snapshot: ForesightSnapshot,
   overrides: ScenarioOverride[],
   options: EngineOptions = {}
-): ProjectionResult {
+): Omit<ProjectionResult, 'explanations'> {
   const horizonMonths = options.horizonMonths ?? 12;
   const baseDate = new Date(snapshot.baseAt);
   const firstMonth = nextMonthStart(baseDate);
@@ -278,6 +279,20 @@ export function projectForesight(
     firstShortfall,
     goalOutcomes,
     safeDailySpend: calculateSafeDailySpend(snapshot),
+  };
+}
+
+/** Project both paths and explain their differences with the same inputs. */
+export function projectForesight(
+  snapshot: ForesightSnapshot,
+  overrides: ScenarioOverride[],
+  options: EngineOptions = {}
+): ProjectionResult {
+  const scenario = calculateForesight(snapshot, overrides, options);
+  const baseline = calculateForesight(snapshot, [], options);
+  return {
+    ...scenario,
+    explanations: explainForesight(snapshot, overrides, scenario, baseline),
   };
 }
 

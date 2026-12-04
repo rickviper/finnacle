@@ -30,6 +30,7 @@ test.describe('Foresight dashboard', () => {
     await expect(page.getByTestId('foresight-projection-chart')).toBeVisible();
     await expect(page.getByTestId('projection-table')).toBeVisible();
     await expect(page.getByTestId('override-list')).toContainText('Laptop');
+    await expect(page.getByTestId('foresight-explanations')).toContainText('₹30.00 less');
 
     const account = await (await page.request.get(`/api/accounts/${accountId}`)).json();
     expect(account.account.balance).toBe(100);

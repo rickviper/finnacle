@@ -180,6 +180,42 @@ test.describe('Foresight projection engine', () => {
     expect(result.safeDailySpend).toBe(5);
   });
 
+  test('explains net-worth changes and goal completion differences', () => {
+    const snapshot = fixture();
+    snapshot.goals.push({
+      id: 'emergency',
+      accountId: 'savings',
+      name: 'Emergency Fund',
+      targetAmount: 50,
+      targetDate: null,
+    });
+    const result = projectForesight(snapshot, [
+      {
+        id: 'save',
+        type: 'goalContribution',
+        goalId: 'emergency',
+        sourceAccountId: 'cash',
+        monthlyAmount: 25,
+        startMonthIndex: 0,
+      },
+      {
+        id: 'purchase',
+        type: 'oneOff',
+        accountId: 'cash',
+        merchant: 'Large Purchase',
+        amount: -25,
+        monthIndex: 0,
+      },
+    ], { horizonMonths: 2 });
+
+    expect(result.explanations.summary[0]).toContain('₹25.00 less');
+    expect(result.explanations.summary.join(' ')).toContain(
+      'Emergency Fund is reached in 2026-03; the current path does not reach it in this horizon.'
+    );
+    expect(result.explanations.assumptions.join(' ')).toContain('Large Purchase');
+    expect(result.explanations.warnings).toHaveLength(1);
+  });
+
   test('snapshot revision is deterministic and ignores timestamps', () => {
     const first = fixture();
     const second = structuredClone(first);

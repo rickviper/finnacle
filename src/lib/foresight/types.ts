@@ -136,8 +136,16 @@ export interface ProjectionMonth {
   budgets: Record<string, BudgetMonthState>;
 }
 
+export interface ForesightExplanation {
+  summary: string[];
+  assumptions: string[];
+  drivers: string[];
+  warnings: string[];
+}
+
 export interface ProjectionResult {
   currency: string;
+  explanations: ForesightExplanation;
   months: ProjectionMonth[];
   firstShortfall: {
     month: string;
