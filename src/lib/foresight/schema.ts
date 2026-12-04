@@ -63,7 +63,23 @@ export const scenarioOverrideSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-export const scenarioOverridesSchema = z.array(scenarioOverrideSchema).max(200);
+export const scenarioOverridesSchema = z
+  .array(scenarioOverrideSchema)
+  .max(200)
+  .superRefine((overrides, ctx) => {
+    const ids = new Set<string>();
+    for (const override of overrides) {
+      if (ids.has(override.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Duplicate override id: ${override.id}`,
+          path: ['overrides'],
+        });
+        return;
+      }
+      ids.add(override.id);
+    }
+  });
 export const horizonMonthsSchema = z.number().int().min(1).max(36);
 
 export const scenarioInputSchema = z.object({

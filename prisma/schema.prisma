@@ -32,6 +32,7 @@ model User {
   imports         SyncImport[]
   sessions        UserSession[]
   goals           Goal[]
+  scenarios       ForesightScenario[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 }
@@ -214,6 +215,25 @@ model Goal {
 
   @@index([userId])
   @@index([accountId])
+}
+
+/// An isolated Foresight scenario. The snapshot and overrides are JSON text so
+/// preview can run without changing any real ledger rows.
+model ForesightScenario {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  baseAt           DateTime
+  baseRevision     String
+  baselineSnapshot String
+  overrides        String
+  horizonMonths    Int      @default(12)
+  engineVersion    Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([userId, createdAt])
 }
 
 model CategorizationRule {
