@@ -19,7 +19,7 @@ export async function buildForesightSnapshot(
   const baselineStart = new Date(currentYear, now.getMonth() - 3, 1);
   const baselineEnd = new Date(currentYear, now.getMonth(), 1);
 
-  const [accounts, recurring, goals, contributions, budgets, baselineTransactions] = await Promise.all([
+  const [accounts, recurring, goals, contributions, categories, budgets, baselineTransactions] = await Promise.all([
     db.account.findMany({
       where: { userId },
       select: { id: true, name: true, type: true, balance: true, currency: true },
@@ -67,6 +67,11 @@ export async function buildForesightSnapshot(
       },
       orderBy: { nextDate: 'asc' },
     }),
+    db.category.findMany({
+      where: { userId },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    }),
     db.budget.findMany({
       where: { userId, month: currentMonth, year: currentYear },
       select: {
@@ -102,6 +107,7 @@ export async function buildForesightSnapshot(
     baseAt: now.toISOString(),
     baseRevision: '',
     currency: accounts[0]?.currency ?? 'INR',
+    categories,
     accounts,
     recurring: recurring.map((rule) => ({
       id: rule.id,

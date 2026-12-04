@@ -57,6 +57,7 @@ export interface ForesightSnapshot {
   baseAt: string;
   baseRevision: string;
   currency: string;
+  categories: Array<{ id: string; name: string }>;
   accounts: ForesightAccount[];
   recurring: ForesightRecurring[];
   goals: ForesightGoal[];

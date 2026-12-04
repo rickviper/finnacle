@@ -8,6 +8,7 @@ function fixture(): ForesightSnapshot {
     baseAt: '2026-01-15T12:00:00.000Z',
     baseRevision: 'fixture',
     currency: 'INR',
+    categories: [],
     accounts: [
       { id: 'cash', name: 'Cash', type: 'CHECKING', balance: 100, currency: 'INR' },
       { id: 'savings', name: 'Savings', type: 'SAVINGS', balance: 0, currency: 'INR' },
@@ -183,6 +184,7 @@ test.describe('Foresight projection engine', () => {
 
   test('explains net-worth changes and goal completion differences', () => {
     const snapshot = fixture();
+    snapshot.categories.push({ id: 'food', name: 'Food' });
     snapshot.goals.push({
       id: 'emergency',
       accountId: 'savings',
@@ -199,6 +201,7 @@ test.describe('Foresight projection engine', () => {
         monthlyAmount: 25,
         startMonthIndex: 0,
       },
+      { id: 'food-budget', type: 'budgetOverride', categoryId: 'food', amount: 200 },
       {
         id: 'purchase',
         type: 'oneOff',
@@ -214,6 +217,7 @@ test.describe('Foresight projection engine', () => {
       'Emergency Fund is reached in 2026-03; the current path does not reach it in this horizon.'
     );
     expect(result.explanations.assumptions.join(' ')).toContain('Large Purchase');
+    expect(result.explanations.assumptions.join(' ')).toContain('Food: monthly budget set to ₹200.00');
     expect(result.explanations.warnings).toHaveLength(1);
   });
 

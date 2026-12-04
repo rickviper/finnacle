@@ -39,8 +39,10 @@ function describeOverride(
       ].filter(Boolean);
       return `${name}: ${changes.length > 0 ? changes.join(', ') : 'no effective change'}.`;
     }
-    case 'budgetOverride':
-      return `${override.categoryId}: monthly budget set to ${money(override.amount, currency)}.`;
+    case 'budgetOverride': {
+      const category = snapshot.categories.find((item) => item.id === override.categoryId);
+      return `${category?.name ?? override.categoryId}: monthly budget set to ${money(override.amount, currency)}.`;
+    }
     case 'goalContribution': {
       const goal = snapshot.goals.find((item) => item.id === override.goalId);
       const account = snapshot.accounts.find((item) => item.id === override.sourceAccountId);
