@@ -3,6 +3,14 @@
 A personal finance tracker built with Next.js, Prisma and NextAuth. Track
 spending, manage budgets, and build wealth.
 
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript)](https://www.typescriptlang.org/)
+[![SQLite + Prisma](https://img.shields.io/badge/SQLite-Prisma-2d3748?logo=prisma)](https://www.prisma.io/)
+[![NextAuth v5](https://img.shields.io/badge/NextAuth-v5-7c3aed)](https://authjs.dev/)
+[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-06b6d4?logo=tailwindcss)](https://tailwindcss.com/)
+[![Playwright: 268 passing](https://img.shields.io/badge/Playwright-268_passing-2e7d32?logo=playwright)](https://playwright.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+
 ## Tech Stack
 
 - **Framework**: Next.js 15 (App Router)
@@ -49,6 +57,33 @@ spending, manage budgets, and build wealth.
 
 Money in is green and money out is red throughout the app. Neutral figures
 such as a budget plan or a goal target stay in ink.
+
+## Screenshots
+
+The images below are captured from the seeded demo ledger. Recreate the same
+local data with `npm run seed:demo`.
+
+### Dashboard
+
+Account balances, monthly budgets, recent activity, upcoming bills, and trends
+in one place.
+
+![Finnacle dashboard with account balances, budgets, transactions and charts](docs/screenshots/dashboard.png)
+
+### Foresight
+
+Compare your current path with a scenario, edit assumptions, inspect goal
+outcomes, and read an explanation of every projected result before applying a
+plan.
+
+![Foresight scenario editor with assumptions, explanations and monthly projections](docs/screenshots/foresight.png)
+
+### Reports and exports
+
+Filter financial summaries, inspect category and account breakdowns, and export
+transactions as CSV or JSON.
+
+![Financial reports with summary cards, category breakdowns and transaction history](docs/screenshots/reports.png)
 
 ## Getting Started
 
