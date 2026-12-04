@@ -9,6 +9,7 @@ import { decrypt } from '@/lib/crypto';
 import { hashRecoveryCode, verifyCode } from '@/lib/totp';
 import { isSessionRevoked, clientIp } from '@/lib/sessions';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
+import { findUserByEmail, normalizeEmail } from '@/lib/email';
 
 /** How often the session row's `lastSeenAt` is refreshed, in milliseconds. */
 const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
@@ -37,20 +38,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         if (!parsed.success) return null;
 
-        const { email, password, code } = parsed.data;
+        const { password, code } = parsed.data;
+        const email = normalizeEmail(parsed.data.email);
 
         // Throttle credential stuffing: at most 10 attempts per email+IP
         // pair per 15 minutes. A blocked attempt looks like any other
         // failed sign-in.
         const ip = clientIp(request as NextRequest);
         const limit = checkRateLimit(
-          rateLimitKey('signin', ip, email.toLowerCase()),
+          rateLimitKey('signin', ip, email),
           10,
           15 * 60 * 1000
         );
         if (!limit.allowed) return null;
 
-        const user = await prisma.user.findUnique({ where: { email } });
+        const user = await findUserByEmail(email);
 
         if (!user || !user.passwordHash) return null;
 

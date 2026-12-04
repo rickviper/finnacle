@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { prisma } from '@/lib/prisma';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/sessions';
+import { findUserByEmail, normalizeEmail } from '@/lib/email';
 
 const challengeSchema = z.object({
   email: z.string().email(),
@@ -31,10 +31,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { email, password } = parsed.data;
+    const { password } = parsed.data;
+    const email = normalizeEmail(parsed.data.email);
 
     const limit = checkRateLimit(
-      rateLimitKey('2fa-challenge', ip, email.toLowerCase()),
+      rateLimitKey('2fa-challenge', ip, email),
       10,
       60 * 1000
     );
@@ -45,10 +46,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email },
-      select: { passwordHash: true, twoFactorSecret: true, twoFactorConfirmed: true },
-    });
+    const user = await findUserByEmail(email);
 
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });

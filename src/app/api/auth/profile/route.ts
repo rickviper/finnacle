@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { z } from 'zod';
+import { findUserByEmail, normalizeEmail } from '@/lib/email';
 
 const profileSchema = z.object({
   name: z.string().min(2).max(100),
@@ -25,14 +26,13 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const { name, email } = parsed.data;
+    const { name } = parsed.data;
+    const email = normalizeEmail(parsed.data.email);
 
     // Check if email is already taken by another user
-    const existingUser = await prisma.user.findFirst({
-      where: { email, NOT: { id: session.user.id } },
-    });
+    const existingUser = await findUserByEmail(email);
 
-    if (existingUser) {
+    if (existingUser && existingUser.id !== session.user.id) {
       return NextResponse.json({ error: 'Email already in use' }, { status: 400 });
     }
 

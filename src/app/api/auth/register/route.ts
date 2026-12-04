@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { clientIp } from '@/lib/sessions';
+import { findUserByEmail, normalizeEmail } from '@/lib/email';
 
 const registerSchema = z.object({
   name: z.string().min(2).max(100),
@@ -25,12 +26,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { name, email, password } = parsed.data;
+    const { name, password } = parsed.data;
+    const email = normalizeEmail(parsed.data.email);
 
     // Keyed by IP + email, per the auth-hardening plan: throttling only a
     // bare IP would let one visitor lock everyone out of registration.
     const limit = checkRateLimit(
-      rateLimitKey('register', ip, email.toLowerCase()),
+      rateLimitKey('register', ip, email),
       5,
       15 * 60 * 1000
     );
@@ -41,7 +43,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await findUserByEmail(email);
     if (existingUser) {
       return NextResponse.json(
         { error: 'Email already registered' },
