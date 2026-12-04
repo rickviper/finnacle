@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import {
   createAccount,
@@ -16,11 +16,17 @@ test.afterAll(async () => {
   await prisma.$disconnect();
 });
 
+async function currentUserId(page: Page): Promise<string> {
+  const session = await (await page.request.get('/api/auth/session')).json();
+  return session.user.id;
+}
+
 test.describe('Foresight apply and contribution materialization', () => {
   test('applies plans atomically, refreshes the baseline, and is idempotent', async ({
     page,
   }) => {
     await signupAndLogin(page, uniqueEmail('foresight-apply'), 'password123', 'Foresight Apply');
+    const userId = await currentUserId(page);
     const cashId = await createAccount(page, 'Apply Cash', 'CHECKING', 100);
     const savingsId = await createAccount(page, 'Apply Savings', 'SAVINGS', 0);
     const categoryId = await createCategory(page, 'Apply Category');
@@ -76,7 +82,7 @@ test.describe('Foresight apply and contribution materialization', () => {
     expect(body.scenario.overrides).toHaveLength(0);
 
     const rules = await prisma.categorizationRule.findMany({
-      where: { pattern: 'APPLY RECURRING' },
+      where: { userId, pattern: 'APPLY RECURRING' },
     });
     expect(rules).toHaveLength(1);
     expect(rules[0].amount).toBe(-10);
@@ -110,7 +116,7 @@ test.describe('Foresight apply and contribution materialization', () => {
       `/api/foresight/scenarios/${scenario.id}/apply`
     );
     expect(reapplied.ok()).toBeTruthy();
-    expect(await prisma.categorizationRule.count({ where: { pattern: 'APPLY RECURRING' } })).toBe(1);
+    expect(await prisma.categorizationRule.count({ where: { userId, pattern: 'APPLY RECURRING' } })).toBe(1);
 
     const cash = await (await page.request.get(`/api/accounts/${cashId}`)).json();
     const savings = await (await page.request.get(`/api/accounts/${savingsId}`)).json();
@@ -122,6 +128,7 @@ test.describe('Foresight apply and contribution materialization', () => {
     page,
   }) => {
     await signupAndLogin(page, uniqueEmail('foresight-materialize'), 'password123', 'Foresight Materialize');
+    const userId = await currentUserId(page);
     const cashId = await createAccount(page, 'Materialize Cash', 'CHECKING', 100);
     const savingsId = await createAccount(page, 'Materialize Savings', 'SAVINGS', 0);
     const goalRes = await page.request.post('/api/goals', {
@@ -165,7 +172,7 @@ test.describe('Foresight apply and contribution materialization', () => {
     ]);
     expect(responses.every((res) => res.ok())).toBe(true);
     const legs = await prisma.transaction.findMany({
-      where: { externalId: { startsWith: 'foresight-contribution:' } },
+      where: { userId, externalId: { startsWith: 'foresight-contribution:' } },
     });
     expect(legs).toHaveLength(2);
     expect(legs.map((leg) => leg.amount).sort((a, b) => a - b)).toEqual([-25, 25]);
@@ -179,13 +186,14 @@ test.describe('Foresight apply and contribution materialization', () => {
     await page.request.get('/api/dashboard');
     expect(
       await prisma.transaction.count({
-        where: { externalId: { startsWith: 'foresight-contribution:' } },
+        where: { userId, externalId: { startsWith: 'foresight-contribution:' } },
       })
     ).toBe(2);
   });
 
   test('stale scenarios require rebase and never partially apply', async ({ page }) => {
     await signupAndLogin(page, uniqueEmail('foresight-stale-apply'), 'password123', 'Foresight Stale Apply');
+    const userId = await currentUserId(page);
     const accountId = await createAccount(page, 'Stale Apply Cash', 'CHECKING', 100);
     const categoryId = await createCategory(page, 'Stale Apply Category');
     const scenarioRes = await page.request.post('/api/foresight/scenarios', {
@@ -212,11 +220,11 @@ test.describe('Foresight apply and contribution materialization', () => {
     const stale = await page.request.post(`/api/foresight/scenarios/${scenario.id}/apply`);
     expect(stale.status()).toBe(409);
     expect((await stale.json()).requiresRebase).toBe(true);
-    expect(await prisma.categorizationRule.count({ where: { pattern: 'STALE APPLY RULE' } })).toBe(0);
+    expect(await prisma.categorizationRule.count({ where: { userId, pattern: 'STALE APPLY RULE' } })).toBe(0);
 
     expect((await page.request.post(`/api/foresight/scenarios/${scenario.id}/rebase`)).ok()).toBeTruthy();
     const applied = await page.request.post(`/api/foresight/scenarios/${scenario.id}/apply`);
     expect(applied.ok()).toBeTruthy();
-    expect(await prisma.categorizationRule.count({ where: { pattern: 'STALE APPLY RULE' } })).toBe(1);
+    expect(await prisma.categorizationRule.count({ where: { userId, pattern: 'STALE APPLY RULE' } })).toBe(1);
   });
 });

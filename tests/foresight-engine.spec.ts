@@ -14,6 +14,7 @@ function fixture(): ForesightSnapshot {
     ],
     recurring: [],
     goals: [],
+    contributions: [],
     budgets: [],
     baseline: { income: 0, expense: 0 },
   };
@@ -214,6 +215,22 @@ test.describe('Foresight projection engine', () => {
     );
     expect(result.explanations.assumptions.join(' ')).toContain('Large Purchase');
     expect(result.explanations.warnings).toHaveLength(1);
+  });
+
+  test('handles a 36-month scenario with 200 overrides', () => {
+    const snapshot = fixture();
+    const overrides = Array.from({ length: 200 }, (_, index) => ({
+      id: `override-${index}`,
+      type: 'oneOff' as const,
+      accountId: 'cash',
+      merchant: `Override ${index}`,
+      amount: index % 2 === 0 ? 1 : -1,
+      monthIndex: index % 36,
+    }));
+    const started = Date.now();
+    const result = projectForesight(snapshot, overrides, { horizonMonths: 36 });
+    expect(result.months).toHaveLength(36);
+    expect(Date.now() - started).toBeLessThan(3000);
   });
 
   test('snapshot revision is deterministic and ignores timestamps', () => {

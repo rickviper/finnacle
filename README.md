@@ -36,6 +36,10 @@ spending, manage budgets, and build wealth.
   summary cards and charts.
 - **Dashboard**: real charts computed from your own transactions, with
   month-over-month comparisons.
+- **Foresight**: isolated financial scenarios with one-off and recurring
+  overrides, budget and goal changes, contribution schedules, net-worth
+  projections, shortfall warnings, and plain-language explanations. Preview never
+  changes the real ledger. Applying a plan is revision-checked and atomic.
 - **Preferences**: light, dark or system theme, ledger currency and
   notification toggles, stored per account. Changing the currency converts
   every stored amount, using the latest rate or a rate you confirm yourself
@@ -142,7 +146,7 @@ Shared helpers live in `tests/helpers.ts`:
 ```
 src/
 ├── app/
-│   ├── api/            # Route handlers (accounts, budgets, categories, ...)
+│   ├── api/            # Route handlers (accounts, budgets, foresight, ...)
 │   ├── auth/           # Sign in / sign up
 │   ├── dashboard/      # Protected routes (overview, transactions, reports, ...)
 │   ├── layout.tsx      # Root layout with providers and theme bootstrap
@@ -150,6 +154,7 @@ src/
 ├── components/
 │   ├── auth/           # Auth shell shared by sign in and sign up
 │   ├── charts.tsx      # Recharts wrappers
+│   ├── foresight/      # Scenario editor, projection chart and explanations
 │   ├── reports/        # Report-specific components
 │   ├── settings/       # Security and session settings
 │   ├── ui/             # shadcn/ui primitives
@@ -158,6 +163,7 @@ src/
 ├── hooks/              # use-toast and other hooks
 ├── lib/
 │   ├── fx.ts           # Exchange rates and currency conversion
+│   ├── foresight/      # Snapshot, projection, explanations and scenario store
 │   ├── preferences.ts  # Theme, currency and notification preferences
 │   ├── prisma.ts       # Prisma client singleton
 │   └── ...             # Accounts, CSV, goals, recurrence, sessions, TOTP
