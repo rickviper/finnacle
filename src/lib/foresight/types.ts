@@ -27,6 +27,14 @@ export interface ForesightRecurring {
   nextDate: string;
 }
 
+export interface ForesightContribution {
+  id: string;
+  goalId: string;
+  sourceAccountId: string;
+  monthlyAmount: number;
+  nextDate: string;
+}
+
 export interface ForesightGoal {
   id: string;
   accountId: string;
@@ -52,6 +60,7 @@ export interface ForesightSnapshot {
   accounts: ForesightAccount[];
   recurring: ForesightRecurring[];
   goals: ForesightGoal[];
+  contributions: ForesightContribution[];
   budgets: ForesightBudget[];
   /** Average monthly figures from the last three complete months. */
   baseline: {

@@ -7,7 +7,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useCurrency } from '@/components/currency-provider';
 import { cn } from '@/lib/utils';
@@ -55,6 +62,7 @@ export default function ForesightPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
 
   const loadScenarios = useCallback(async () => {
     try {
@@ -196,6 +204,32 @@ export default function ForesightPage() {
     }
   };
 
+  const applyScenario = async () => {
+    if (!scenario) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/foresight/scenarios/${scenario.id}/apply`, { method: 'POST' });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? 'Failed to apply scenario');
+      setScenario(body.scenario);
+      setOverrides(body.scenario.overrides);
+      await preview(scenario.id);
+      setApplyOpen(false);
+      toast({
+        title: 'Scenario applied',
+        description: `${body.report.applied.length} plan changes applied. One-off projections were not posted.`,
+      });
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to apply scenario',
+        variant: 'destructive',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async () => {
     if (!scenario || !confirm(`Delete "${scenario.name}"? The real ledger is not affected.`)) return;
     const res = await fetch(`/api/foresight/scenarios/${scenario.id}`, { method: 'DELETE' });
@@ -216,6 +250,8 @@ export default function ForesightPage() {
 
   const lastMonth = projection?.months.at(-1);
   const currentLastMonth = currentProjection?.months.at(-1);
+  const categoryName = (id: string | null | undefined) =>
+    categories.find((category) => category.id === id)?.name ?? id ?? '';
 
   return (
     <div className="space-y-6" data-testid="foresight-page">
@@ -343,7 +379,7 @@ export default function ForesightPage() {
                                     ? scenario.snapshot.recurring.find((rule) => rule.id === override.ruleId)?.merchant ?? override.ruleId
                                     : 'goalId' in override
                                       ? scenario.snapshot.goals.find((goal) => goal.id === override.goalId)?.name ?? override.goalId
-                                      : override.categoryId}
+                                      : categoryName(override.categoryId)}
                               </p>
                             </div>
                             <Button
@@ -360,10 +396,20 @@ export default function ForesightPage() {
                     )}
                   </div>
 
-                  <Button onClick={saveAndPreview} disabled={busy || !name.trim()} data-testid="save-preview-button">
-                    {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    Save and preview
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={saveAndPreview} disabled={busy || !name.trim()} data-testid="save-preview-button">
+                      {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      Save and preview
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => setApplyOpen(true)}
+                      disabled={busy || overrides.length === 0}
+                      data-testid="apply-scenario-button"
+                    >
+                      Apply plan
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
 
@@ -447,6 +493,39 @@ export default function ForesightPage() {
           )}
         </div>
       </div>
+
+      <Dialog open={applyOpen} onOpenChange={setApplyOpen}>
+        <DialogContent className="sm:max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle>Apply this plan?</DialogTitle>
+            <DialogDescription>
+              This updates real budgets, recurring rules, goals, and contribution
+              schedules. One-off projections are not posted as transactions.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2" data-testid="apply-summary">
+            {overrides.map((override) => (
+              <p key={override.id} className="text-sm text-muted-foreground">
+                {overrideLabels[override.type]}:{' '}
+                {'merchant' in override
+                  ? override.merchant
+                  : 'ruleId' in override
+                    ? scenario?.snapshot.recurring.find((rule) => rule.id === override.ruleId)?.merchant
+                    : 'goalId' in override
+                      ? scenario?.snapshot.goals.find((goal) => goal.id === override.goalId)?.name
+                      : categoryName(override.categoryId)}
+              </p>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button onClick={applyScenario} disabled={busy} data-testid="confirm-apply-button">
+              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Apply plan
+            </Button>
+            <Button variant="outline" onClick={() => setApplyOpen(false)}>Cancel</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={overrideOpen} onOpenChange={setOverrideOpen}>
         <DialogContent className="sm:max-w-[560px]">

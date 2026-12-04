@@ -33,6 +33,7 @@ model User {
   sessions        UserSession[]
   goals           Goal[]
   scenarios       ForesightScenario[]
+  contributions   ForesightContribution[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 }
@@ -90,6 +91,7 @@ model Account {
   imports       SyncImport[]
   rules         CategorizationRule[]
   goals         Goal[]
+  contributions ForesightContribution[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -210,6 +212,7 @@ model Goal {
   /// Optional deadline; the UI uses it to show the monthly pace needed.
   targetDate   DateTime?
   notes        String?
+  contributions ForesightContribution[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -228,12 +231,33 @@ model ForesightScenario {
   baseRevision     String
   baselineSnapshot String
   overrides        String
+  appliedOverrides String   @default("{}")
   horizonMonths    Int      @default(12)
   engineVersion    Int      @default(1)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@index([userId, createdAt])
+}
+
+/// A recurring transfer into a goal's funding account. Each occurrence is a
+/// paired transfer, never an income or expense.
+model ForesightContribution {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalId         String
+  goal           Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  sourceAccountId String
+  sourceAccount  Account  @relation(fields: [sourceAccountId], references: [id], onDelete: Cascade)
+  monthlyAmount  Float
+  nextDate       DateTime
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, goalId])
+  @@index([userId, nextDate])
 }
 
 model CategorizationRule {

@@ -103,5 +103,93 @@ async function materializeDueRecurringLocked(
     });
   }
 
+  created += await materializeDueForesightContributions(userId, today);
+  return created;
+}
+
+async function materializeDueForesightContributions(
+  userId: string,
+  today: Date
+): Promise<number> {
+  const due = await prisma.foresightContribution.findMany({
+    where: { userId, isActive: true, nextDate: { lte: today } },
+  });
+  let created = 0;
+
+  for (const contribution of due) {
+    const [goal, source] = await Promise.all([
+      prisma.goal.findFirst({
+        where: { id: contribution.goalId, userId },
+        select: { id: true, name: true, accountId: true },
+      }),
+      prisma.account.findFirst({
+        where: { id: contribution.sourceAccountId, userId },
+        select: { id: true, name: true },
+      }),
+    ]);
+    if (!goal || !source || goal.accountId === source.id) continue;
+
+    let occurrence = new Date(contribution.nextDate);
+    let guard = 0;
+    while (occurrence <= today && guard < 120) {
+      const externalId = `foresight-contribution:${contribution.id}:${occurrence.toISOString().slice(0, 10)}`;
+      const existing = await prisma.transaction.findFirst({
+        where: { userId, externalId },
+        select: { id: true },
+      });
+
+      if (!existing) {
+        await prisma.$transaction(async (tx) => {
+          const transferId = crypto.randomUUID();
+          await tx.transaction.createMany({
+            data: [
+              {
+                userId,
+                accountId: source.id,
+                amount: -contribution.monthlyAmount,
+                date: occurrence,
+                merchant: `Goal contribution to ${goal.name}`,
+                isRecurring: true,
+                transferId,
+                transferAccountId: goal.accountId,
+                externalId,
+                pending: false,
+              },
+              {
+                userId,
+                accountId: goal.accountId,
+                amount: contribution.monthlyAmount,
+                date: occurrence,
+                merchant: `Goal contribution from ${source.name}`,
+                isRecurring: true,
+                transferId,
+                transferAccountId: source.id,
+                externalId,
+                pending: false,
+              },
+            ],
+          });
+          await tx.account.update({
+            where: { id: source.id },
+            data: { balance: { decrement: contribution.monthlyAmount } },
+          });
+          await tx.account.update({
+            where: { id: goal.accountId },
+            data: { balance: { increment: contribution.monthlyAmount } },
+          });
+        });
+        created++;
+      }
+
+      occurrence = advanceDate(occurrence, 'MONTHLY');
+      guard++;
+    }
+
+    await prisma.foresightContribution.update({
+      where: { id: contribution.id },
+      data: { nextDate: occurrence },
+    });
+  }
+
   return created;
 }

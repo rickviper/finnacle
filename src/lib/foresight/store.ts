@@ -9,6 +9,7 @@ export interface ScenarioRecord {
   baseRevision: string;
   baselineSnapshot: string;
   overrides: string;
+  appliedOverrides: string;
   horizonMonths: number;
   engineVersion: number;
   createdAt: Date;
@@ -30,6 +31,7 @@ export function presentScenario(record: ScenarioRecord, includeSnapshot = false)
     horizonMonths: record.horizonMonths,
     engineVersion: record.engineVersion,
     overrides: JSON.parse(record.overrides) as ScenarioOverride[],
+    appliedOverrides: JSON.parse(record.appliedOverrides) as Record<string, string>,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
     ...(includeSnapshot ? { snapshot: JSON.parse(record.baselineSnapshot) } : {}),

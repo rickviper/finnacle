@@ -102,6 +102,11 @@ function calculateForesight(
     });
   }
 
+  const contributionSchedules = snapshot.contributions.map((contribution) => ({
+    ...contribution,
+    occurrence: new Date(contribution.nextDate),
+  }));
+
   const goalOutcomes: ProjectionResult['goalOutcomes'] = {};
   for (const goal of snapshot.goals) {
     const saved = Math.max(0, accountBalances.get(goal.accountId) ?? 0);
@@ -173,6 +178,29 @@ function calculateForesight(
         postAmount(schedule.accountId, schedule.amount, schedule.categoryId);
         schedule.occurrence = advanceDate(schedule.occurrence, schedule.frequency);
         guard++;
+      }
+    }
+
+    for (const contribution of contributionSchedules) {
+      const goal = goalById.get(contribution.goalId);
+      if (!goal || goal.accountId === contribution.sourceAccountId) continue;
+      while (contribution.occurrence < monthStart) {
+        contribution.occurrence = advanceDate(contribution.occurrence, 'MONTHLY');
+      }
+      while (contribution.occurrence < followingMonth) {
+        accountBalances.set(
+          contribution.sourceAccountId,
+          cents(
+            (accountBalances.get(contribution.sourceAccountId) ?? 0) -
+              contribution.monthlyAmount
+          )
+        );
+        accountBalances.set(
+          goal.accountId,
+          cents((accountBalances.get(goal.accountId) ?? 0) + contribution.monthlyAmount)
+        );
+        goalContributions += contribution.monthlyAmount;
+        contribution.occurrence = advanceDate(contribution.occurrence, 'MONTHLY');
       }
     }
 

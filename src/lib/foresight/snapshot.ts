@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
 import { snapshotRevision } from './revision';
 import type { ForesightSnapshot } from './types';
 import type { Frequency } from './schedule';
@@ -10,20 +11,21 @@ function cents(value: number): number {
 /** Capture only the state needed to project a user's future ledger. */
 export async function buildForesightSnapshot(
   userId: string,
-  now = new Date()
+  now = new Date(),
+  db: Prisma.TransactionClient | typeof prisma = prisma
 ): Promise<ForesightSnapshot> {
   const currentMonth = now.getMonth() + 1;
   const currentYear = now.getFullYear();
   const baselineStart = new Date(currentYear, now.getMonth() - 3, 1);
   const baselineEnd = new Date(currentYear, now.getMonth(), 1);
 
-  const [accounts, recurring, goals, budgets, baselineTransactions] = await Promise.all([
-    prisma.account.findMany({
+  const [accounts, recurring, goals, contributions, budgets, baselineTransactions] = await Promise.all([
+    db.account.findMany({
       where: { userId },
       select: { id: true, name: true, type: true, balance: true, currency: true },
       orderBy: { createdAt: 'asc' },
     }),
-    prisma.categorizationRule.findMany({
+    db.categorizationRule.findMany({
       where: {
         userId,
         isRecurring: true,
@@ -43,7 +45,7 @@ export async function buildForesightSnapshot(
       },
       orderBy: { nextDate: 'asc' },
     }),
-    prisma.goal.findMany({
+    db.goal.findMany({
       where: { userId },
       select: {
         id: true,
@@ -54,7 +56,18 @@ export async function buildForesightSnapshot(
       },
       orderBy: { createdAt: 'asc' },
     }),
-    prisma.budget.findMany({
+    db.foresightContribution.findMany({
+      where: { userId, isActive: true },
+      select: {
+        id: true,
+        goalId: true,
+        sourceAccountId: true,
+        monthlyAmount: true,
+        nextDate: true,
+      },
+      orderBy: { nextDate: 'asc' },
+    }),
+    db.budget.findMany({
       where: { userId, month: currentMonth, year: currentYear },
       select: {
         categoryId: true,
@@ -66,7 +79,7 @@ export async function buildForesightSnapshot(
         rollover: true,
       },
     }),
-    prisma.transaction.findMany({
+    db.transaction.findMany({
       where: {
         userId,
         date: { gte: baselineStart, lt: baselineEnd },
@@ -102,6 +115,10 @@ export async function buildForesightSnapshot(
     goals: goals.map((goal) => ({
       ...goal,
       targetDate: goal.targetDate?.toISOString() ?? null,
+    })),
+    contributions: contributions.map((contribution) => ({
+      ...contribution,
+      nextDate: contribution.nextDate.toISOString(),
     })),
     budgets,
     baseline: {

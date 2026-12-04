@@ -100,6 +100,35 @@ test.describe('Foresight dashboard', () => {
     expect(account.account.balance).toBe(20);
   });
 
+  test('applies a plan through the confirmation dialog', async ({ page }) => {
+    await signupAndLogin(page, uniqueEmail('foresight-apply-ui'), 'password123', 'Foresight Apply UI');
+    const accountId = await createAccount(page, 'Apply UI Cash', 'CHECKING', 100);
+    const categoryId = await (await page.request.post('/api/categories', {
+      data: { name: 'Apply UI Category', color: '#141414' },
+    }).then((res) => res.json())).category.id;
+    const created = await page.request.post('/api/foresight/scenarios', {
+      data: {
+        name: 'Apply UI Plan',
+        horizonMonths: 1,
+        overrides: [{ id: 'budget', type: 'budgetOverride', categoryId, amount: 200 }],
+      },
+    });
+    const scenario = (await created.json()).scenario;
+
+    await page.goto('/dashboard/foresight');
+    await page.getByTestId(`scenario-item-${scenario.id}`).click();
+    await page.getByTestId('apply-scenario-button').click();
+    await expect(page.getByTestId('apply-summary')).toContainText('Apply UI Category');
+    await page.getByTestId('confirm-apply-button').click();
+    await expect(page.getByText('Scenario applied', { exact: true })).toBeVisible();
+
+    const budget = await page.request.get(`/api/budgets?month=${new Date().getMonth() + 1}&year=${new Date().getFullYear()}`);
+    const body = await budget.json();
+    expect(body.budgets[0].amount).toBe(200);
+    const account = await (await page.request.get(`/api/accounts/${accountId}`)).json();
+    expect(account.account.balance).toBe(100);
+  });
+
   test('marks Foresight as the active navigation item', async ({ page }) => {
     await signupAndLogin(page, uniqueEmail('foresight-nav'), 'password123', 'Foresight Nav');
     await page.goto('/dashboard/foresight');

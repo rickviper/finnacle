@@ -120,6 +120,10 @@ async function convertUserCurrencyLocked(
       where: { userId },
       data: { targetAmount: { multiply: rate } },
     });
+    await tx.foresightContribution.updateMany({
+      where: { userId },
+      data: { monthlyAmount: { multiply: rate } },
+    });
     await tx.userPreferences.update({
       where: { userId },
       data: { currency: to },
