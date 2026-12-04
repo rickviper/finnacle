@@ -39,13 +39,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
-    let parsed;
-    try {
-      parsed = querySchema.safeParse(Object.fromEntries(searchParams));
-    } catch (e) {
-      console.error('Query parsing error:', e);
-      return NextResponse.json({ error: 'Invalid query', details: 'Failed to parse query parameters' }, { status: 400 });
-    }
+    const parsed = querySchema.safeParse(Object.fromEntries(searchParams));
 
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid query', details: parsed.error.flatten().fieldErrors }, { status: 400 });
@@ -116,8 +110,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('GET /api/transactions error:', error);
-    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack');
-    return NextResponse.json({ error: 'Internal server error', details: error instanceof Error ? error.message : 'Unknown error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 

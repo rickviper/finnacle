@@ -46,15 +46,6 @@ const typeIcons = {
   OTHER: Wallet,
 };
 
-const typeColors = {
-  CHECKING: 'bg-secondary text-secondary-foreground',
-  SAVINGS: 'bg-secondary text-secondary-foreground',
-  CREDIT: 'bg-secondary text-secondary-foreground',
-  INVESTMENT: 'bg-secondary text-secondary-foreground',
-  LOAN: 'bg-secondary text-secondary-foreground',
-  OTHER: 'bg-secondary text-secondary-foreground',
-};
-
 export default function AccountsPage() {
   const { currency, formatCurrency } = useCurrency();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -277,18 +268,17 @@ export default function AccountsPage() {
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
           {accounts.map(account => {
             const IconComp = typeIcons[account.type as keyof typeof typeIcons] || Wallet;
-            const typeColor = typeColors[account.type as keyof typeof typeColors];
             return (
               <Card key={account.id} className="relative">
                 <CardHeader className="pb-2">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
-                      <div className={cn('rounded-lg p-2', typeColor)}>
+                      <div className="rounded-lg bg-secondary p-2 text-secondary-foreground">
                         <IconComp className="h-5 w-5" />
                       </div>
                       <div>
                         <p className="font-semibold text-foreground">{account.name}</p>
-                        <Badge variant="outline" className={typeColor}>{account.type.charAt(0) + account.type.slice(1).toLowerCase()}</Badge>
+                        <Badge variant="outline" className="bg-secondary text-secondary-foreground">{account.type.charAt(0) + account.type.slice(1).toLowerCase()}</Badge>
                       </div>
                     </div>
                   </div>

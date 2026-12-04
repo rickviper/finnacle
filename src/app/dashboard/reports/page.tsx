@@ -81,13 +81,7 @@ export default function ReportsPage() {
   const [summaryError, setSummaryError] = useState(false);
   const { toast } = useToast();
 
-  const [filters, setFilters] = useState<ReportFilters>({
-    startDate: '',
-    endDate: '',
-    accountId: '',
-    categoryId: '',
-    format: 'csv',
-  });
+  const [filters, setFilters] = useState<ReportFilters>(INITIAL_FILTERS);
 
   const fetchAccounts = async () => {
     try {

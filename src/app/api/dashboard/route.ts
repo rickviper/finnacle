@@ -111,7 +111,6 @@ export async function GET() {
 
     const cashFlow: Array<{ month: string; income: number; expense: number }> = [];
     const netWorth: Array<{ month: string; netWorth: number }> = [];
-    const incomeExpense: Array<{ month: string; income: number; expense: number }> = [];
     const debtTrend: number[] = [];
 
     for (const key of monthKeys) {
@@ -123,12 +122,6 @@ export async function GET() {
         income: Math.round(bucket.income),
         expense: Math.round(bucket.expense),
       });
-      incomeExpense.push({
-        month,
-        income: Math.round(bucket.income),
-        expense: Math.round(bucket.expense),
-      });
-
       // Exclusive end of this month; everything after it happened later.
       const [y, m] = key.split('-').map(Number);
       const monthEnd = new Date(y, m, 1);
@@ -331,7 +324,7 @@ export async function GET() {
       spendingByCategory: byCategory,
       cashFlow,
       netWorth,
-      incomeExpense,
+      incomeExpense: cashFlow,
     });
   } catch (error) {
     console.error('GET /api/dashboard error:', error);

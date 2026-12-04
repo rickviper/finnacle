@@ -1,29 +1,8 @@
 import { type ClassValue, clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { isSupportedCurrency } from '@/lib/currencies';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-/**
- * Format an amount as currency.
- *
- * An unsupported currency code would otherwise throw a `RangeError` and take
- * the whole page down, so unknown codes fall back to USD.
- */
-export function formatCurrency(amount: number, currency = 'USD', locale = 'en-US'): string {
-  const code = isSupportedCurrency(currency) ? currency : 'USD';
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: code,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
-  } catch {
-    return amount.toFixed(2);
-  }
 }
 
 /**

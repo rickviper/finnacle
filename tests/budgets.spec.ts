@@ -606,23 +606,26 @@ test.describe('Budgets Page UI', () => {
     const previousYear = currentMonth === 1 ? currentYear - 1 : currentYear;
     const categoryId = await createCategory(page, 'Nav Month Category', '#8b5cf6', '🗓️');
     expect(categoryId).toBeTruthy();
-    await createBudget(page, categoryId, 400, previousMonth, previousYear);
+    const previousBudgetId = await createBudget(page, categoryId, 400, previousMonth, previousYear);
+    const previousMonthName = new Date(previousYear, previousMonth - 1, 1).toLocaleString(
+      'en-US',
+      { month: 'long' }
+    );
 
     await page.goto('/dashboard/budgets');
     await page.waitForLoadState('domcontentloaded');
 
-    // The current month has no budget for this category, but the seeded one
-    // (current month) is present, so assert on the count instead.
-    const cardsBefore = await page.locator('[data-testid^="budget-card-"]').count();
+    // Wait for the initial fetch before clicking the month stepper, which is
+    // disabled while the page is loading.
+    await expect(page.locator('[data-testid^="budget-card-"]').first()).toBeVisible();
 
-    // Step back a month - the page must refetch and show the extra budget
+    // The selected month replaces the list rather than appending to it.
     await page.locator('button:has(svg.lucide-chevron-left)').first().click();
-    await page.waitForTimeout(1500);
-
-    await expect(page.locator('[data-testid^="budget-card-"]')).toHaveCount(
-      cardsBefore + 1,
-      { timeout: 10000 }
-    );
+    await expect(page.getByTestId(`budget-card-${previousBudgetId}`)).toBeVisible();
+    await expect(page.locator('[data-testid^="budget-card-"]')).toHaveCount(1);
+    await expect(
+      page.getByRole('heading', { name: `${previousMonthName} ${previousYear} Budgets`, exact: true })
+    ).toBeVisible();
   });
 });
 

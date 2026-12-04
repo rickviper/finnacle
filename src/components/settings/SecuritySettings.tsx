@@ -32,11 +32,7 @@ interface ActiveSession {
   current: boolean;
 }
 
-/**
- * The Security tab: two-factor authentication management and the list of
- * active sessions. These endpoints used to ship behind a "Coming soon"
- * label; the UI is now the real thing.
- */
+/** Two-factor authentication management and active session management. */
 export function SecuritySettings() {
   const { toast } = useToast();
 

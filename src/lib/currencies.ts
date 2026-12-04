@@ -4,7 +4,7 @@
  * `Account.currency` used to be a free-text string, so one bad import could
  * crash the whole dashboard with a `RangeError` from `Intl.NumberFormat`.
  * Every write path validates against this list, and display code falls back
- * safely (see `formatCurrency` in `lib/utils.ts`).
+ * safely through `useCurrency`.
  */
 export const SUPPORTED_CURRENCIES = [
   'INR',

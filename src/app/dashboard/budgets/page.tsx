@@ -118,12 +118,11 @@ export default function BudgetsPage() {
     fetchData();
   }, [fetchData]);
 
-  const filteredBudgets = budgets;
-  const totalBudgeted = filteredBudgets.reduce(
+  const totalBudgeted = budgets.reduce(
     (sum, b) => sum + (b.totalAmount ?? b.amount),
     0
   );
-  const totalSpent = filteredBudgets.reduce((sum, b) => sum + b.spent, 0);
+  const totalSpent = budgets.reduce((sum, b) => sum + b.spent, 0);
   const totalRemaining = totalBudgeted - totalSpent;
 
   const form = useForm<BudgetFormInput, unknown, BudgetForm>({
@@ -359,7 +358,7 @@ export default function BudgetsPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle>{months.find(m => m.value === month)?.label} {year} Budgets</CardTitle>
-            <span className="text-sm text-muted-foreground">{filteredBudgets.length} categories</span>
+            <span className="text-sm text-muted-foreground">{budgets.length} categories</span>
           </div>
         </CardHeader>
         <CardContent>
@@ -367,14 +366,14 @@ export default function BudgetsPage() {
             <div className="flex justify-center py-8">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
             </div>
-          ) : filteredBudgets.length === 0 ? (
+          ) : budgets.length === 0 ? (
             <div className="text-center py-12">
               <p className="text-muted-foreground mb-4">No budgets set for this month</p>
               <Button onClick={handleNew} data-testid="create-first-budget-button"><Plus className="mr-2 h-4 w-4" />Create your first budget</Button>
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredBudgets.map(budget => {
+              {budgets.map(budget => {
                 const totalAmount = budget.totalAmount ?? budget.amount;
                 const percent = totalAmount > 0 ? (budget.spent / totalAmount) * 100 : 0;
                 const remaining = totalAmount - budget.spent;
