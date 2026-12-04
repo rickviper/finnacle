@@ -75,8 +75,15 @@ test.describe('Session lifecycle', () => {
     const email = uniqueEmail('session-signout');
     await signupAndLogin(page, email, 'password123', 'Session Signout User');
 
+    const signOutResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes('/api/auth/signout') &&
+        response.request().method() === 'POST',
+      { timeout: 30000 }
+    );
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 15000 });
+    expect((await signOutResponse).ok()).toBe(true);
+    await expect(page).toHaveURL(/\/$/, { timeout: 30000 });
 
     await signInOnPage(page, email, 'password123');
     const sessions = await (await page.request.get('/api/auth/sessions')).json();
